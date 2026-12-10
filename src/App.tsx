@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertsHistoryView } from './components/AlertsHistoryView';
 import { AuthGate } from './components/AuthGate';
-import { FilterToolbar } from './components/FilterToolbar';
+import { CompareDrawer } from './components/CompareDrawer';
+import { FilterToolbar, StrategyPreset } from './components/FilterToolbar';
 import { MarketOverview } from './components/MarketOverview';
 import { SettingsView } from './components/SettingsView';
 import { StockDetailDrawer } from './components/StockDetailDrawer';
@@ -11,7 +12,7 @@ import { ActiveTabView, TopBar } from './components/TopBar';
 import { UsersView } from './components/UsersView';
 import { WatchlistView } from './components/WatchlistView';
 import { SessionUser, StoredUser } from './utils/auth';
-import { DEMO_STOCKS } from './data/demoStocks';
+import { STOCK_UNIVERSE } from './data/stockUniverse';
 import {
   fetchFmpBatchQuotes,
   fetchSingleStockFundamentals,
@@ -97,7 +98,18 @@ export default function App() {
   );
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
 
-  const [stocks, setStocks] = useState<StockAsset[]>(DEMO_STOCKS);
+  const [stocks, setStocks] = useState<StockAsset[]>(STOCK_UNIVERSE);
+  const stocksRef = useRef<StockAsset[]>(stocks);
+  stocksRef.current = stocks;
+  const [syncedMarkets, setSyncedMarkets] = useState<
+    Record<MarketRegion, boolean>
+  >({
+    US: false,
+    EU: false,
+    ASIA: false,
+  });
+  const syncedMarketsRef = useRef(syncedMarkets);
+  syncedMarketsRef.current = syncedMarkets;
   const [settings, setSettings] = useState<GrahamSettings>(() => {
     const loaded = loadFromStorage<GrahamSettings>(
       STORAGE_KEYS.SETTINGS,
@@ -142,6 +154,8 @@ export default function App() {
     message: string;
   } | null>(null);
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
+  const [comparedTickers, setComparedTickers] = useState<string[]>([]);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   // Synchronisation du thème sur <html>
@@ -341,75 +355,101 @@ export default function App() {
     ]
   );
 
-  // Simulation d'une variation de marché pour tester les alertes en Mode Démo
-  const handleSimulateMarketTick = useCallback(() => {
-    const nowIso = new Date().toISOString();
-    const simulated = stocks.map((s) => {
-      const deltaPct = (Math.random() - 0.52) * 0.05; // légère pression baissière possible (-2.6% à +2.4%)
-      const nextPrice = Math.max(
-        0.5,
-        Number((s.price * (1 + deltaPct)).toFixed(s.currency === 'JPY' || s.currency === 'KRW' ? 0 : 2))
-      );
-      const nextPe = s.epsTTM > 0 ? Number((nextPrice / s.epsTTM).toFixed(2)) : s.peRatio;
-      return {
-        ...s,
-        price: nextPrice,
-        dayChangePct: Number((s.dayChangePct + deltaPct * 100).toFixed(2)),
-        peRatio: nextPe,
-        lastUpdated: nowIso,
-      };
-    });
-    setStocks(simulated);
-    setLastRefreshTime(nowIso);
-    evaluateWatchlistAlerts(simulated);
-    pushToast(
-      'Variation simulée (Mode Démo)',
-      'Les cours et marges de sécurité ont été recalculés sur les 60 valeurs.',
-      'info'
-    );
-  }, [stocks, evaluateWatchlistAlerts, pushToast]);
+  const pendingSyncCountRef = useRef(0);
 
-  // Actualisation via FMP (US) + flux gratuit Yahoo Finance (Europe, Asie, Chine)
-  const handleRefreshPrices = useCallback(async () => {
-    const cleanKey = settings.fmpApiKey.trim();
-
-    setIsRefreshing(true);
-    setApiNotice(null);
-
-    try {
-      const marketSlice = stocks.filter((s) => s.market === activeMarket);
-      const result = await fetchFmpBatchQuotes(marketSlice, cleanKey);
-
-      if (result.error) {
-        setApiNotice({ type: 'error', message: result.error });
-        pushToast('Actualisation partielle', result.error, 'warning');
-        return;
-      }
-
-      const updatedMap = new Map(
-        result.updatedStocks.map((s) => [s.ticker, s])
-      );
-      const mergedStocks = stocks.map((s) => updatedMap.get(s.ticker) ?? s);
-
-      setStocks(mergedStocks);
-      setLastRefreshTime(result.timestamp);
-
-      if (result.warning) {
-        setApiNotice({ type: 'warning', message: result.warning });
-      } else {
+  // Actualisation en direct via FMP (US) + flux gratuit Yahoo Finance (Europe, Asie, Chine)
+  const syncMarket = useCallback(
+    async (
+      market: MarketRegion,
+      options: { showToast?: boolean } = {}
+    ): Promise<void> => {
+      const cleanKey = settings.fmpApiKey.trim();
+      pendingSyncCountRef.current += 1;
+      setIsRefreshing(true);
+      if (market === activeMarket) {
         setApiNotice(null);
-        pushToast(
-          `Cours actualisés (${result.sourceLabel})`,
-          `${result.updatedCount} valeurs mises à jour en direct sur le marché sélectionné.`,
-          'info'
-        );
       }
 
-      evaluateWatchlistAlerts(mergedStocks);
-    } finally {
-      setIsRefreshing(false);
+      try {
+        const marketSlice = stocksRef.current.filter((s) => s.market === market);
+        const result = await fetchFmpBatchQuotes(marketSlice, cleanKey);
+
+        if (result.error) {
+          if (market === activeMarket) {
+            setApiNotice({ type: 'error', message: result.error });
+            pushToast('Actualisation partielle', result.error, 'warning');
+          }
+          setSyncedMarkets((prev) => ({ ...prev, [market]: true }));
+          return;
+        }
+
+        const updatedMap = new Map(
+          result.updatedStocks.map((s) => [s.ticker, s])
+        );
+
+        let nextMerged: StockAsset[] = [];
+        setStocks((prev) => {
+          nextMerged = prev.map((s) => updatedMap.get(s.ticker) ?? s);
+          return nextMerged;
+        });
+        setSyncedMarkets((prev) => ({ ...prev, [market]: true }));
+        setLastRefreshTime(result.timestamp);
+
+        if (market === activeMarket) {
+          if (result.warning) {
+            setApiNotice({ type: 'warning', message: result.warning });
+          } else {
+            setApiNotice(null);
+            if (options.showToast) {
+              pushToast(
+                `Cours actualisés (${result.sourceLabel})`,
+                `${result.updatedCount} valeurs mises à jour en direct sur le marché sélectionné.`,
+                'info'
+              );
+            }
+          }
+        }
+
+        if (nextMerged.length > 0) {
+          evaluateWatchlistAlerts(nextMerged);
+        }
+      } finally {
+        pendingSyncCountRef.current = Math.max(
+          0,
+          pendingSyncCountRef.current - 1
+        );
+        if (pendingSyncCountRef.current === 0) {
+          setIsRefreshing(false);
+        }
+      }
+    },
+    [settings.fmpApiKey, activeMarket, evaluateWatchlistAlerts, pushToast]
+  );
+
+  const handleRefreshPrices = useCallback(() => {
+    return syncMarket(activeMarket, { showToast: true });
+  }, [syncMarket, activeMarket]);
+
+  // Synchronisation automatique en direct dès la connexion sur les 3 marchés (US, EU, Asie)
+  const syncMarketRef = useRef(syncMarket);
+  syncMarketRef.current = syncMarket;
+
+  useEffect(() => {
+    if (!currentUser) return;
+    void Promise.all([
+      syncMarketRef.current('US', { showToast: false }),
+      syncMarketRef.current('EU', { showToast: false }),
+      syncMarketRef.current('ASIA', { showToast: false }),
+    ]);
+  }, [currentUser]);
+
+  // Synchronisation automatique si l'utilisateur bascule vers un marché pas encore synchronisé
+  useEffect(() => {
+    if (!currentUser) return;
+    if (!syncedMarketsRef.current[activeMarket]) {
+      void syncMarketRef.current(activeMarket, { showToast: false });
     }
-  }, [settings.fmpApiKey, stocks, activeMarket, evaluateWatchlistAlerts, pushToast]);
+  }, [currentUser, activeMarket]);
 
   // Boucle de rafraîchissement automatique configurable (1 min, 5 min, 15 min)
   const refreshRef = useRef(handleRefreshPrices);
@@ -422,7 +462,7 @@ export default function App() {
 
     const intervalMs = minutes * 60_000;
     const timer = window.setInterval(() => {
-      refreshRef.current();
+      void refreshRef.current();
     }, intervalMs);
 
     return () => window.clearInterval(timer);
@@ -579,6 +619,42 @@ export default function App() {
     setRequireDividend(false);
   };
 
+  const handleApplyPreset = (preset: StrategyPreset) => {
+    setSearchQuery('');
+    setSelectedSector('ALL');
+    if (preset === 'DEFENSIVE_30') {
+      setSelectedRecommendation('ALL');
+      setMosFilter('GTE_30');
+      setRequireLowPE(true);
+      setRequireLowDebt(true);
+      setRequireDividend(true);
+    } else if (preset === 'STRONG_BUY') {
+      setSelectedRecommendation('STRONG_BUY');
+      setMosFilter('ALL');
+      setRequireLowPE(false);
+      setRequireLowDebt(false);
+      setRequireDividend(false);
+    } else if (preset === 'VALUE_DIV') {
+      setSelectedRecommendation('ALL');
+      setMosFilter('GTE_20');
+      setRequireLowPE(false);
+      setRequireLowDebt(false);
+      setRequireDividend(true);
+    }
+    setSortField('marginOfSafetyPct');
+    setSortDirection('desc');
+  };
+
+  const handleToggleCompare = (ticker: string) => {
+    setComparedTickers((prev) => {
+      if (prev.includes(ticker)) {
+        return prev.filter((t) => t !== ticker);
+      }
+      if (prev.length >= 3) return prev;
+      return [...prev, ticker];
+    });
+  };
+
   const handleUpsertWatchlist = (item: WatchlistItem) => {
     setWatchlist((prev) => {
       const exists = prev.some((w) => w.ticker === item.ticker);
@@ -633,6 +709,14 @@ export default function App() {
     [enrichedAllStocks, selectedTicker]
   );
 
+  const comparedStocks = useMemo(
+    () =>
+      comparedTickers
+        .map((t) => enrichedAllStocks.find((s) => s.ticker === t))
+        .filter((s): s is EnrichedStock => Boolean(s)),
+    [enrichedAllStocks, comparedTickers]
+  );
+
   const unreadAlertsCount = useMemo(
     () => alertHistory.filter((a) => !a.read).length,
     [alertHistory]
@@ -682,7 +766,6 @@ export default function App() {
               onChangeRefreshInterval={(val: RefreshIntervalOption) =>
                 setSettings((prev) => ({ ...prev, refreshInterval: val }))
               }
-              onSimulateMarketTick={handleSimulateMarketTick}
               onExportCsv={() =>
                 exportStocksToCsv(
                   filteredAndSortedStocks,
@@ -721,6 +804,7 @@ export default function App() {
               onToggleDividend={() => setRequireDividend((v) => !v)}
               totalCount={marketStocks.length}
               filteredCount={filteredAndSortedStocks.length}
+              onApplyPreset={handleApplyPreset}
               onResetFilters={handleResetFilters}
             />
 
@@ -732,7 +816,15 @@ export default function App() {
               onSelectStock={(st) => setSelectedTicker(st.ticker)}
               watchlistMap={watchlistMap}
               onQuickWatchlist={handleQuickWatchlist}
+              comparedTickers={comparedTickers}
+              onToggleCompare={handleToggleCompare}
+              onOpenCompare={() => setIsCompareOpen(true)}
+              onClearCompare={() => {
+                setComparedTickers([]);
+                setIsCompareOpen(false);
+              }}
               isRefreshing={isRefreshing}
+              isInitialLoading={!syncedMarkets[activeMarket]}
               onResetFilters={handleResetFilters}
             />
           </>
@@ -800,16 +892,23 @@ export default function App() {
           <SettingsView
             settings={settings}
             onSaveSettings={setSettings}
-            onResetDemoData={() => {
-              setStocks(DEMO_STOCKS);
+            onResetLocalAdjustments={() => {
+              setStocks(STOCK_UNIVERSE);
               setGrowthOverrides({});
+              setSyncedMarkets({ US: false, EU: false, ASIA: false });
               setLastRefreshTime(undefined);
               setApiNotice(null);
-              pushToast(
-                'Données démo restaurées',
-                'Les 60 valeurs de référence ont été réinitialisées.',
-                'info'
-              );
+              void Promise.all([
+                syncMarket('US', { showToast: false }),
+                syncMarket('EU', { showToast: false }),
+                syncMarket('ASIA', { showToast: false }),
+              ]).then(() => {
+                pushToast(
+                  'Données synchronisées',
+                  'Vos taux personnalisés ont été réinitialisés et les cours en direct ont été actualisés.',
+                  'info'
+                );
+              });
             }}
             isDark={isDark}
             onToggleTheme={() => setIsDark((d) => !d)}
@@ -839,6 +938,20 @@ export default function App() {
         onUpsertWatchlist={handleUpsertWatchlist}
         onRemoveWatchlist={handleRemoveWatchlist}
         onRefreshSingleFundamentals={handleRefreshSingleFundamentals}
+      />
+
+      <CompareDrawer
+        isOpen={isCompareOpen}
+        stocks={comparedStocks}
+        onClose={() => setIsCompareOpen(false)}
+        onRemoveTicker={(ticker) => {
+          setComparedTickers((prev) => {
+            const next = prev.filter((t) => t !== ticker);
+            if (next.length < 2) setIsCompareOpen(false);
+            return next;
+          });
+        }}
+        onSelectStock={(st) => setSelectedTicker(st.ticker)}
       />
 
       <ToastStack

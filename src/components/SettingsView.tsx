@@ -5,7 +5,7 @@ import { GrahamSettings, RefreshIntervalOption } from '../types/stock';
 interface SettingsViewProps {
   settings: GrahamSettings;
   onSaveSettings: (next: GrahamSettings) => void;
-  onResetDemoData: () => void;
+  onResetLocalAdjustments: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -13,7 +13,7 @@ interface SettingsViewProps {
 export function SettingsView({
   settings,
   onSaveSettings,
-  onResetDemoData,
+  onResetLocalAdjustments,
   isDark,
   onToggleTheme,
 }: SettingsViewProps) {
@@ -77,7 +77,7 @@ export function SettingsView({
               <span>Clé API Financial Modeling Prep (FMP)</span>
             </h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Laissez vide pour utiliser le Mode Démo complet (60 entreprises préchargées). Avec une clé FMP, le bouton &laquo; Actualiser les cours &raquo; interroge l&apos;endpoint <code className="font-mono">/stable/batch-quote</code>.
+              Avec une clé FMP, le marché américain interroge <code className="font-mono">/stable/batch-quote</code> en priorité. Les marchés européen et asiatique (ainsi que le secours sans clé) utilisent automatiquement le relais temps réel Yahoo Finance.
             </p>
           </div>
         </div>
@@ -118,7 +118,7 @@ export function SettingsView({
               }}
               className="px-3 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
             >
-              Revenir en Mode Démo
+              Effacer la clé FMP
             </button>
           )}
         </div>
@@ -213,10 +213,10 @@ export function SettingsView({
       <div className="p-5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-xs">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Apparence &amp; Données de référence
+            Apparence &amp; Ajustements locaux
           </h2>
           <p className="mt-0.5 text-slate-500 dark:text-slate-400">
-            Basculez entre le terminal sombre et clair ou restaurez les 60 valeurs de référence initiales.
+            Basculez entre le thème clair et sombre ou réinitialisez vos taux de croissance personnalisés et relancez une synchronisation en direct.
           </p>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
@@ -229,11 +229,11 @@ export function SettingsView({
           </button>
           <button
             type="button"
-            onClick={onResetDemoData}
+            onClick={onResetLocalAdjustments}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium"
           >
             <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Restaurer valeurs démo</span>
+            <span>Réinitialiser &amp; actualiser</span>
           </button>
         </div>
       </div>

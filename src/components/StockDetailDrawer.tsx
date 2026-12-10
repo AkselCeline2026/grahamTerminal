@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { BellPlus, Check, RefreshCw, RotateCcw, X } from 'lucide-react';
+import { BellPlus, Calculator, Check, RefreshCw, RotateCcw, X } from 'lucide-react';
 import {
   AlertConditionType,
   EnrichedStock,
   WatchlistItem,
 } from '../types/stock';
 import { formatPct, formatPrice, formatRatio } from '../utils/formatters';
+import { computeIntrinsicAt } from '../utils/graham';
 
 interface StockDetailDrawerProps {
   stock: EnrichedStock | null;
@@ -39,6 +40,9 @@ export function StockDetailDrawer({
     watchlistItem ? String(watchlistItem.thresholdValue) : '20'
   );
   const [loadingFundamentals, setLoadingFundamentals] = useState(false);
+  const [portfolioCapital, setPortfolioCapital] = useState<string>('10000');
+  const [allocationPct, setAllocationPct] = useState<string>('5');
+  const [entryMode, setEntryMode] = useState<'CURRENT' | 'TARGET_20' | 'TARGET_30'>('CURRENT');
 
   useEffect(() => {
     if (!stock) return;
@@ -270,8 +274,81 @@ export function StockDetailDrawer({
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Plafond de sécurité global actif : {maxGrowthCapPct} %. Ajustez ce curseur pour tester la sensibilité de votre hypothèse de croissance.
               </p>
+
+              {/* Croissance implicite du marché vs estimation */}
+              {graham.impliedGrowthPct !== null && (
+                <div className="p-2.5 rounded bg-slate-50 dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-slate-600 dark:text-slate-400">
+                    Croissance déjà intégrée dans le cours (g implicite) :
+                  </span>
+                  <span
+                    className={`font-mono font-semibold tabular-nums ${
+                      graham.impliedGrowthPct <= graham.gEffective
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {formatPct(graham.impliedGrowthPct, false, 1)}
+                    <span className="ml-1 font-sans font-normal text-slate-500 dark:text-slate-400">
+                      (vs {graham.gEffective.toFixed(1).replace('.', ',')} % retenu)
+                    </span>
+                  </span>
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Jauge visuelle Cours actuel vs Valeur Intrinsèque */}
+          {graham.intrinsicValue !== null && graham.intrinsicValue > 0 && (
+            <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Positionnement du cours face à la valeur Graham
+                </h3>
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  Ratio P/V : {((stock.price / graham.intrinsicValue) * 100).toFixed(0)} %
+                </span>
+              </div>
+              {(() => {
+                const maxScale = Math.max(graham.intrinsicValue * 1.35, stock.price * 1.05);
+                const toPct = (v: number) => Math.max(0, Math.min(100, (v / maxScale) * 100));
+                const pricePos = toPct(stock.price);
+                const vPos = toPct(graham.intrinsicValue);
+                const t20Pos = toPct(graham.targetPrice20 ?? 0);
+                const t30Pos = toPct(graham.targetPrice30 ?? 0);
+                return (
+                  <div className="space-y-2">
+                    <div className="relative h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="absolute inset-y-0 left-0 bg-emerald-500/25"
+                        style={{ width: `${t20Pos}%` }}
+                      />
+                      <div
+                        className="absolute inset-y-0 bg-amber-500/20"
+                        style={{ left: `${t20Pos}%`, width: `${Math.max(0, vPos - t20Pos)}%` }}
+                      />
+                      <div
+                        className="absolute inset-y-0 w-0.5 bg-blue-600 dark:bg-blue-400"
+                        style={{ left: `${vPos}%` }}
+                        title="Valeur intrinsèque (100% V)"
+                      />
+                      <div
+                        className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-slate-950 dark:bg-white border-2 border-white dark:border-slate-900 shadow"
+                        style={{ left: `${pricePos}%` }}
+                        title="Cours actuel"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span>0</span>
+                      <span style={{ marginLeft: `${Math.max(0, t30Pos - 10)}%` }}>-30 %</span>
+                      <span>-20 %</span>
+                      <span className="text-blue-600 dark:text-blue-400 font-semibold">V (100 %)</span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
 
           {/* Paliers d'achat cibles (-20%, -30%, -50%) */}
           <div className="space-y-2.5">
@@ -315,6 +392,71 @@ export function StockDetailDrawer({
               })}
             </div>
           </div>
+
+          {/* Test de résistance : Matrice de sensibilité g × Y */}
+          {stock.epsTTM > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Test de résistance (Marge de sécurité selon g et taux AAA)
+              </h3>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <table className="w-full text-center border-collapse text-[11px] font-mono tabular-nums">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                      <th className="py-2 px-2 text-left font-sans font-medium">
+                        g \ Taux Y
+                      </th>
+                      {[-0.5, 0, 0.5].map((dy) => {
+                        const yVal = Math.max(0.5, aaaBondYieldPct + dy);
+                        return (
+                          <th key={dy} className="py-2 px-2 font-medium">
+                            {yVal.toFixed(1).replace('.', ',')} %
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80">
+                    {[-2, 0, 2].map((dg) => {
+                      const gVal = Math.max(0, graham.gEffective + dg);
+                      return (
+                        <tr key={dg}>
+                          <td className="py-2 px-2 text-left bg-slate-50/50 dark:bg-[#111827]/50 text-slate-600 dark:text-slate-400 font-medium">
+                            g = {gVal.toFixed(1).replace('.', ',')} %
+                          </td>
+                          {[-0.5, 0, 0.5].map((dy) => {
+                            const yVal = Math.max(0.5, aaaBondYieldPct + dy);
+                            const vCell = computeIntrinsicAt(stock.epsTTM, gVal, yVal);
+                            const mosCell =
+                              vCell && vCell > 0
+                                ? ((vCell - stock.price) / vCell) * 100
+                                : null;
+                            const isBase = dg === 0 && dy === 0;
+                            return (
+                              <td
+                                key={dy}
+                                className={`py-2 px-2 ${
+                                  isBase ? 'font-bold bg-blue-50/70 dark:bg-blue-950/30' : ''
+                                } ${
+                                  mosCell !== null && mosCell >= 20
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : mosCell !== null && mosCell >= 0
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : 'text-red-600 dark:text-red-400'
+                                }`}
+                              >
+                                {formatPct(mosCell, true, 1)}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Critères défensifs de Graham */}
           <div className="space-y-2.5">
@@ -364,6 +506,97 @@ export function StockDetailDrawer({
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Simulateur de taille de position */}
+          <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#111827] space-y-3">
+            <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Calculator className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              <span>Simulateur de taille de position</span>
+            </h3>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                  Capital ({stock.currency})
+                </label>
+                <input
+                  type="number"
+                  min="100"
+                  step="100"
+                  value={portfolioCapital}
+                  onChange={(e) => setPortfolioCapital(e.target.value)}
+                  className="w-full px-2.5 py-1.5 font-mono tabular-nums rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                  Poids max (%)
+                </label>
+                <input
+                  type="number"
+                  min="0.5"
+                  max="100"
+                  step="0.5"
+                  value={allocationPct}
+                  onChange={(e) => setAllocationPct(e.target.value)}
+                  className="w-full px-2.5 py-1.5 font-mono tabular-nums rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                  Prix d&apos;entrée
+                </label>
+                <select
+                  value={entryMode}
+                  onChange={(e) =>
+                    setEntryMode(e.target.value as 'CURRENT' | 'TARGET_20' | 'TARGET_30')
+                  }
+                  className="w-full px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100"
+                >
+                  <option value="CURRENT">Cours actuel</option>
+                  <option value="TARGET_20">Cible -20 %</option>
+                  <option value="TARGET_30">Cible -30 %</option>
+                </select>
+              </div>
+            </div>
+
+            {(() => {
+              const cap = Math.max(0, parseFloat(portfolioCapital) || 0);
+              const pct = Math.max(0, Math.min(100, parseFloat(allocationPct) || 0));
+              const budget = cap * (pct / 100);
+              const entryPrice =
+                entryMode === 'TARGET_20'
+                  ? (graham.targetPrice20 ?? stock.price)
+                  : entryMode === 'TARGET_30'
+                    ? (graham.targetPrice30 ?? stock.price)
+                    : stock.price;
+              const shares = entryPrice > 0 ? Math.floor(budget / entryPrice) : 0;
+              const orderTotal = shares * entryPrice;
+
+              return (
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-2 text-[11px]">
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">Prix retenu</div>
+                    <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatPrice(entryPrice, stock.currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">Titres conseillés</div>
+                    <div className="font-mono font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
+                      {shares} action{shares > 1 ? 's' : ''}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500 dark:text-slate-400">Montant engagé</div>
+                    <div className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatPrice(orderTotal, stock.currency)}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Configuration d'alerte Watchlist directe */}

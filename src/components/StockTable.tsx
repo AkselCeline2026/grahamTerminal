@@ -3,6 +3,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Bell,
+  Scale,
   SlidersHorizontal,
 } from 'lucide-react';
 import {
@@ -21,7 +22,12 @@ interface StockTableProps {
   onSelectStock: (stock: EnrichedStock) => void;
   watchlistMap: Record<string, WatchlistItem>;
   onQuickWatchlist: (stock: EnrichedStock) => void;
+  comparedTickers: string[];
+  onToggleCompare: (ticker: string) => void;
+  onOpenCompare: () => void;
+  onClearCompare: () => void;
   isRefreshing: boolean;
+  isInitialLoading?: boolean;
   onResetFilters: () => void;
 }
 
@@ -33,7 +39,12 @@ export function StockTable({
   onSelectStock,
   watchlistMap,
   onQuickWatchlist,
+  comparedTickers,
+  onToggleCompare,
+  onOpenCompare,
+  onClearCompare,
   isRefreshing,
+  isInitialLoading = false,
   onResetFilters,
 }: StockTableProps) {
   const renderSortIcon = (field: SortField) => {
@@ -76,7 +87,7 @@ export function StockTable({
     </button>
   );
 
-  if (isRefreshing && stocks.length === 0) {
+  if (isInitialLoading || (isRefreshing && stocks.length === 0)) {
     return (
       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
         <div className="p-4 space-y-3">
@@ -113,10 +124,41 @@ export function StockTable({
 
   return (
     <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+      {comparedTickers.length > 0 && (
+        <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-blue-50/70 dark:bg-blue-950/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-slate-700 dark:text-slate-200">
+            <Scale className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+            <span>
+              <strong className="font-mono">{comparedTickers.join(' · ')}</strong>{' '}
+              ({comparedTickers.length}/3 sélectionnée{comparedTickers.length > 1 ? 's' : ''})
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClearCompare}
+              className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
+            >
+              Effacer
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCompare}
+              disabled={comparedTickers.length < 2}
+              className="px-3 py-1 rounded bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-medium transition-colors"
+            >
+              Comparer côte à côte
+            </button>
+          </div>
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0E1420] text-[11px] text-slate-600 dark:text-slate-400">
+              <th className="py-2.5 pl-3 pr-1 font-medium w-8" title="Sélectionner jusqu'à 3 actions à comparer">
+                <span className="sr-only">Comparer</span>
+              </th>
               <th className="py-2.5 px-3 font-medium">
                 <HeaderButton field="ticker" label="Titre / Secteur" align="left" />
               </th>
@@ -184,12 +226,33 @@ export function StockTable({
                       ? 'Surévaluée'
                       : 'Non calculable';
 
+              const isCompared = comparedTickers.includes(stock.ticker);
+              const compareDisabled = !isCompared && comparedTickers.length >= 3;
+
               return (
                 <tr
                   key={stock.ticker}
                   onClick={() => onSelectStock(stock)}
                   className="hover:bg-slate-50 dark:hover:bg-[#172033] transition-colors cursor-pointer group"
                 >
+                  <td
+                    className="py-2.5 pl-3 pr-1"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isCompared}
+                      disabled={compareDisabled}
+                      onChange={() => onToggleCompare(stock.ticker)}
+                      aria-label={`Comparer ${stock.ticker}`}
+                      title={
+                        compareDisabled
+                          ? 'Maximum 3 valeurs pour la comparaison'
+                          : 'Comparer cette valeur'
+                      }
+                      className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:opacity-40"
+                    />
+                  </td>
                   {/* Titre + métadonnées épurées sans capsules */}
                   <td className="py-2.5 px-3 min-w-[200px]">
                     <div className="flex items-baseline gap-2">

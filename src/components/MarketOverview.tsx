@@ -1,4 +1,4 @@
-import { Download, Moon, Sun, Activity, Clock } from 'lucide-react';
+import { Download, Moon, Sun, Clock } from 'lucide-react';
 import { EnrichedStock, MarketRegion, RefreshIntervalOption } from '../types/stock';
 import { formatPct, formatTime } from '../utils/formatters';
 
@@ -10,7 +10,6 @@ interface MarketOverviewProps {
   lastRefreshTime?: string;
   refreshInterval: RefreshIntervalOption;
   onChangeRefreshInterval: (val: RefreshIntervalOption) => void;
-  onSimulateMarketTick: () => void;
   onExportCsv: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
@@ -44,7 +43,6 @@ export function MarketOverview({
   lastRefreshTime,
   refreshInterval,
   onChangeRefreshInterval,
-  onSimulateMarketTick,
   onExportCsv,
   isDark,
   onToggleTheme,
@@ -114,17 +112,17 @@ export function MarketOverview({
           })}
         </div>
 
-        {/* Barre utilitaire : Source, Auto-refresh, Simulation démo, Export CSV, Thème */}
+        {/* Barre utilitaire : Source en direct, Auto-refresh, Export CSV, Thème */}
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="text-xs text-slate-600 dark:text-slate-400 mr-1">
             <span>
               {hasApiKey
-                ? 'FMP (US) + Flux gratuit (EU/Asie)'
-                : 'Flux gratuit · 60 valeurs'}
+                ? 'FMP (US) + Yahoo Finance (EU/Asie)'
+                : 'Flux en direct · Yahoo Finance'}
             </span>
             <span className="mx-1.5" aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
-              {lastRefreshTime ? `Maj ${formatTime(lastRefreshTime)}` : 'Cours de référence'}
+              {lastRefreshTime ? `Maj ${formatTime(lastRefreshTime)}` : 'Synchronisation...'}
             </span>
           </div>
 
@@ -147,18 +145,6 @@ export function MarketOverview({
               <option value="15" className="bg-white dark:bg-slate-900">15 min</option>
             </select>
           </div>
-
-          {!hasApiKey && (
-            <button
-              type="button"
-              onClick={onSimulateMarketTick}
-              title="Simule une variation des cours pour tester vos alertes en Mode Démo"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-[#192234] text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Activity className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-              <span>Simuler variation</span>
-            </button>
-          )}
 
           <button
             type="button"

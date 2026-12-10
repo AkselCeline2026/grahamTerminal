@@ -1,6 +1,6 @@
 import { StockAsset } from '../types/stock';
 
-export const DEMO_STOCKS: StockAsset[] = [
+export const STOCK_UNIVERSE: StockAsset[] = [
   // ============================================================================
   // MARCHÉ AMÉRICAIN (20 valeurs — NYSE / NASDAQ — USD $)
   // ============================================================================

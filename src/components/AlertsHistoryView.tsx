@@ -76,7 +76,7 @@ export function AlertsHistoryView({
             Aucune alerte déclenchée pour le moment.
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Configurez des seuils dans la Watchlist ; chaque actualisation (ou simulation démo) enregistrera ici les opportunités détectées.
+            Configurez des seuils dans la Watchlist ; chaque actualisation en direct enregistrera ici les opportunités détectées.
           </p>
           <button
             type="button"

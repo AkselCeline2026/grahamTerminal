@@ -38,6 +38,7 @@ export type RecommendationLevel =
 export interface GrahamMetrics {
   gEffective: number;
   gWasCapped: boolean;
+  impliedGrowthPct: number | null;
   intrinsicValue: number | null;
   marginOfSafetyPct: number | null;
   targetPrice20: number | null;

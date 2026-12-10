@@ -5,6 +5,8 @@ import {
   SectorName,
 } from '../types/stock';
 
+export type StrategyPreset = 'DEFENSIVE_30' | 'STRONG_BUY' | 'VALUE_DIV';
+
 interface FilterToolbarProps {
   aaaBondYieldPct: number;
   onChangeAaaBondYieldPct: (val: number) => void;
@@ -26,6 +28,7 @@ interface FilterToolbarProps {
   onToggleDividend: () => void;
   totalCount: number;
   filteredCount: number;
+  onApplyPreset: (preset: StrategyPreset) => void;
   onResetFilters: () => void;
 }
 
@@ -77,6 +80,7 @@ export function FilterToolbar({
   onToggleDividend,
   totalCount,
   filteredCount,
+  onApplyPreset,
   onResetFilters,
 }: FilterToolbarProps) {
   const hasActiveFilters =
@@ -281,6 +285,33 @@ export function FilterToolbar({
               />
               <span>Dividende versé</span>
             </label>
+
+            <div className="flex flex-wrap items-center gap-1.5 pl-0 sm:pl-2 sm:border-l border-slate-200 dark:border-slate-800">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-0.5">
+                Stratégies :
+              </span>
+              <button
+                type="button"
+                onClick={() => onApplyPreset('DEFENSIVE_30')}
+                className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] hover:border-blue-500/50 text-slate-700 dark:text-slate-300 transition-colors"
+              >
+                Défensif 3/3 (≥ 30 %)
+              </button>
+              <button
+                type="button"
+                onClick={() => onApplyPreset('STRONG_BUY')}
+                className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] hover:border-emerald-500/50 text-emerald-700 dark:text-emerald-400 transition-colors"
+              >
+                Fortement acheter
+              </button>
+              <button
+                type="button"
+                onClick={() => onApplyPreset('VALUE_DIV')}
+                className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] hover:border-blue-500/50 text-slate-700 dark:text-slate-300 transition-colors"
+              >
+                Décote + Dividende
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-3 text-xs">

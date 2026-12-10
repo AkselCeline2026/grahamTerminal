@@ -12,6 +12,15 @@ import {
  * - g : Taux de croissance annuel estimé sur 5 ans (en %, plafonné par sécurité à maxGrowthCapPct, défaut 15%)
  * - Y : Rendement actuel des obligations AAA (en %, défaut 4.8%)
  */
+export function computeIntrinsicAt(
+  epsTTM: number,
+  growthPct: number,
+  aaaBondYieldPct: number
+): number | null {
+  if (epsTTM <= 0 || aaaBondYieldPct <= 0) return null;
+  return (epsTTM * (8.5 + 2 * Math.max(0, growthPct)) * 4.4) / aaaBondYieldPct;
+}
+
 export function computeGrahamMetrics(
   stock: StockAsset,
   aaaBondYieldPct: number,
@@ -34,6 +43,7 @@ export function computeGrahamMetrics(
     return {
       gEffective,
       gWasCapped,
+      impliedGrowthPct: null,
       intrinsicValue: null,
       marginOfSafetyPct: null,
       targetPrice20: null,
@@ -53,6 +63,9 @@ export function computeGrahamMetrics(
 
   const intrinsicValue =
     (stock.epsTTM * (8.5 + 2 * gEffective) * 4.4) / aaaBondYieldPct;
+
+  const impliedGrowthPct =
+    ((stock.price * aaaBondYieldPct) / (stock.epsTTM * 4.4) - 8.5) / 2;
 
   const marginOfSafetyPct =
     ((intrinsicValue - stock.price) / intrinsicValue) * 100;
@@ -109,6 +122,7 @@ export function computeGrahamMetrics(
   return {
     gEffective,
     gWasCapped,
+    impliedGrowthPct,
     intrinsicValue,
     marginOfSafetyPct,
     targetPrice20,
