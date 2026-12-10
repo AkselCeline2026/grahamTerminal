@@ -1,37 +1,6 @@
-import { StockAsset } from '../types/stock';
+import type { FinancialHistory, StockAsset } from '../types/stock';
 
-interface FmpQuoteItem {
-  symbol: string;
-  price?: number;
-  changePercentage?: number;
-  changesPercentage?: number;
-  eps?: number;
-  pe?: number;
-}
-
-interface YahooQuoteItem {
-  symbol: string;
-  price: number;
-  dayChangePct: number | null;
-  epsTTM: number | null;
-  peRatio: number | null;
-  dividendYieldPct: number | null;
-}
-
-interface FmpKeyMetricsTtmItem {
-  symbol?: string;
-  netIncomePerShareTTM?: number;
-  peRatioTTM?: number;
-  debtToEquityTTM?: number;
-  dividendYieldTTM?: number;
-}
-
-interface FmpRatiosTtmItem {
-  symbol?: string;
-  priceToEarningsRatioTTM?: number;
-  debtToEquityRatioTTM?: number;
-  dividendYieldTTM?: number;
-}
+type FmpRow = Record<string, unknown>;
 
 export interface RefreshResult {
   updatedStocks: StockAsset[];
@@ -43,336 +12,143 @@ export interface RefreshResult {
   error?: string;
 }
 
-const FMP_STABLE_BASE = 'https://financialmodelingprep.com/stable';
-const FMP_V3_BASE = 'https://financialmodelingprep.com/api/v3';
+const BASE_URL = 'https://financialmodelingprep.com/stable/';
+const SOURCE = 'Financial Modeling Prep';
+const BATCH_SIZE = 50;
 
-const QUOTE_CHUNK_SIZE = 50;
-
-function chunkArray<T>(items: T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    chunks.push(items.slice(i, i + size));
-  }
-  return chunks;
+function numeric(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-async function fetchYahooFallbackQuotes(
-  tickers: string[]
-): Promise<Map<string, YahooQuoteItem>> {
-  const resultMap = new Map<string, YahooQuoteItem>();
-  if (tickers.length === 0) return resultMap;
-
-  const chunks = chunkArray(tickers, QUOTE_CHUNK_SIZE);
-  const concurrency = 4;
-
-  for (let i = 0; i < chunks.length; i += concurrency) {
-    const batch = chunks.slice(i, i + concurrency);
-    await Promise.all(
-      batch.map(async (chunk) => {
-        try {
-          const res = await fetch(
-            `/api/quotes?symbols=${encodeURIComponent(chunk.join(','))}`
-          );
-          if (!res.ok) return;
-          const data = await res.json();
-          if (data && Array.isArray(data.quotes)) {
-            for (const q of data.quotes as YahooQuoteItem[]) {
-              if (q && q.symbol && typeof q.price === 'number' && q.price > 0) {
-                resultMap.set(q.symbol.toUpperCase(), q);
-              }
-            }
-          }
-        } catch {
-          // Fallback géré par chunk
-        }
-      })
-    );
-  }
-  return resultMap;
+function sourceDate(value: unknown): string | undefined {
+  const timestamp = numeric(value);
+  if (timestamp === null || timestamp <= 0) return undefined;
+  const millis = timestamp >= 1e12 ? timestamp : timestamp * 1000;
+  return millis <= Date.now() ? new Date(millis).toISOString() : undefined;
 }
 
-export async function fetchFmpBatchQuotes(
-  stocks: StockAsset[],
-  apiKey: string
-): Promise<RefreshResult> {
-  const cleanKey = apiKey.trim();
+async function fmpRows(endpoint: string, params: Record<string, string>, apiKey: string): Promise<FmpRow[]> {
+  const url = new URL(endpoint, BASE_URL);
+  url.search = new URLSearchParams({ ...params, apikey: apiKey }).toString();
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000), referrerPolicy: 'no-referrer' });
+  if (!response.ok) throw new Error(`Accès aux données FMP indisponible (HTTP ${response.status}).`);
+  const data: unknown = await response.json();
+  if (!Array.isArray(data)) throw new Error('Données FMP indisponibles pour cette requête.');
+  return data.filter((row): row is FmpRow => row !== null && typeof row === 'object' && !Array.isArray(row));
+}
+
+export async function fetchFmpBatchQuotes(stocks: StockAsset[], apiKey: string): Promise<RefreshResult> {
   const timestamp = new Date().toISOString();
-  const isUsMarket = stocks.length > 0 && stocks[0].market === 'US';
+  const key = apiKey.trim();
+  const referenceResult = {
+    timestamp,
+    updatedStocks: stocks,
+    updatedCount: 0,
+    skippedCount: stocks.length,
+    sourceLabel: 'Référence',
+  };
+  if (!key) return { ...referenceResult, error: 'Ajoute une clé FMP dans Paramètres ou importe un fichier de données.' };
 
-  const fmpMap = new Map<string, FmpQuoteItem>();
-  let fmpError: string | undefined;
-
-  // 1. Interroger FMP en priorité pour le marché US si une clé est fournie (par lots de 50)
-  if (cleanKey && isUsMarket) {
-    const symbolChunks = chunkArray(
-      stocks.map((s) => s.ticker),
-      QUOTE_CHUNK_SIZE
-    );
-    for (const chunk of symbolChunks) {
-      if (fmpError) break;
-      const symbols = chunk.join(',');
-      try {
-        const stableUrl = `${FMP_STABLE_BASE}/batch-quote?symbols=${encodeURIComponent(symbols)}&apikey=${encodeURIComponent(cleanKey)}`;
-        const res = await fetch(stableUrl);
-
-        if (res.status === 401 || res.status === 403) {
-          fmpError = 'Clé API FMP invalide ou accès refusé (HTTP ' + res.status + ').';
-          break;
-        }
-        if (res.status === 429) {
-          fmpError = 'Limite quotidienne FMP atteinte (HTTP 429). Bascule automatique sur le flux gratuit.';
-          break;
-        }
-
-        let gotChunk = false;
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
-            gotChunk = true;
-            for (const item of data as FmpQuoteItem[]) {
-              if (item && item.symbol) {
-                fmpMap.set(item.symbol.toUpperCase(), item);
-              }
-            }
-          }
-        }
-
-        if (!gotChunk) {
-          const v3Url = `${FMP_V3_BASE}/quote/${encodeURIComponent(symbols)}?apikey=${encodeURIComponent(cleanKey)}`;
-          const v3Res = await fetch(v3Url);
-          if (v3Res.ok) {
-            const v3Data = await v3Res.json();
-            if (Array.isArray(v3Data)) {
-              for (const item of v3Data as FmpQuoteItem[]) {
-                if (item && item.symbol) {
-                  fmpMap.set(item.symbol.toUpperCase(), item);
-                }
-              }
-            }
-          }
-        }
-      } catch {
-        fmpError = 'Connexion FMP indisponible ; bascule automatique sur le flux gratuit.';
-        break;
+  const map = new Map<string, FmpRow>();
+  let error: string | undefined;
+  for (let index = 0; index < stocks.length; index += BATCH_SIZE) {
+    const symbols = stocks.slice(index, index + BATCH_SIZE).map(({ ticker }) => ticker).join(',');
+    try {
+      for (const row of await fmpRows('batch-quote', { symbols }, key)) {
+        if (typeof row.symbol === 'string') map.set(row.symbol.toUpperCase(), row);
       }
+    } catch (reason) {
+      error = reason instanceof TypeError
+        ? 'FMP n’a pas répondu depuis le navigateur. Vérifie la connexion ou utilise l’import local.'
+        : reason instanceof Error ? reason.message : 'Données FMP indisponibles.';
+      break;
     }
   }
 
-  // 2. Utiliser le proxy gratuit /api/quotes (Yahoo Finance) pour l'Europe, l'Asie et les titres manquants
-  const missingTickers = stocks
-    .filter((s) => {
-      const fq = fmpMap.get(s.ticker.toUpperCase());
-      return !fq || typeof fq.price !== 'number' || fq.price <= 0;
-    })
-    .map((s) => s.ticker);
-
-  const yahooMap = await fetchYahooFallbackQuotes(missingTickers);
-
-  let updatedViaFmp = 0;
-  let updatedViaYahoo = 0;
-  let skippedCount = 0;
-
-  const updatedStocks = stocks.map((stock) => {
-    const upper = stock.ticker.toUpperCase();
-    const fq = fmpMap.get(upper);
-
-    if (fq && typeof fq.price === 'number' && fq.price > 0) {
-      updatedViaFmp++;
-      const nextPrice = fq.price;
-      const nextChange =
-        typeof fq.changePercentage === 'number'
-          ? fq.changePercentage
-          : typeof fq.changesPercentage === 'number'
-            ? fq.changesPercentage
-            : stock.dayChangePct;
-      const nextEps =
-        typeof fq.eps === 'number' && Number.isFinite(fq.eps) && fq.eps !== 0
-          ? fq.eps
-          : stock.epsTTM;
-      const nextPe =
-        typeof fq.pe === 'number' && Number.isFinite(fq.pe) && fq.pe > 0
-          ? fq.pe
-          : nextEps > 0
-            ? Number((nextPrice / nextEps).toFixed(2))
-            : stock.peRatio;
-
-      return {
-        ...stock,
-        price: nextPrice,
-        dayChangePct: Number(nextChange.toFixed(2)),
-        epsTTM: Number(nextEps.toFixed(2)),
-        peRatio: Number(nextPe.toFixed(2)),
-        lastUpdated: timestamp,
-        isLive: true,
-      };
+  let updatedCount = 0;
+  const updatedStocks = stocks.map((stock): StockAsset => {
+    const row = map.get(stock.ticker.toUpperCase());
+    const rawPrice = numeric(row?.price);
+    const marketPriceAt = sourceDate(row?.timestamp);
+    // FMP ne fournit pas toujours la devise dans les résultats groupés.
+    const currency = row?.currency ?? (stock.market === 'US' ? 'USD' : null);
+    const pence = currency === 'GBp' || currency === 'GBX';
+    if (rawPrice === null || rawPrice <= 0 || !marketPriceAt || (pence ? 'GBP' : currency) !== stock.currency) {
+      return stock;
     }
-
-    const yq = yahooMap.get(upper);
-    if (yq && typeof yq.price === 'number' && yq.price > 0) {
-      updatedViaYahoo++;
-      const nextEps =
-        yq.epsTTM !== null && yq.epsTTM !== 0 ? yq.epsTTM : stock.epsTTM;
-      const nextPe =
-        yq.peRatio !== null && yq.peRatio > 0
-          ? yq.peRatio
-          : nextEps > 0
-            ? Number((yq.price / nextEps).toFixed(2))
-            : stock.peRatio;
-
-      return {
-        ...stock,
-        price: yq.price,
-        dayChangePct:
-          yq.dayChangePct !== null ? yq.dayChangePct : stock.dayChangePct,
-        epsTTM: Number(nextEps.toFixed(2)),
-        peRatio: Number(nextPe.toFixed(2)),
-        dividendYieldPct:
-          yq.dividendYieldPct !== null
-            ? yq.dividendYieldPct
-            : stock.dividendYieldPct,
-        lastUpdated: timestamp,
-        isLive: true,
-      };
-    }
-
-    skippedCount++;
-    return stock;
+    const price = pence ? rawPrice / 100 : rawPrice;
+    const quoteEpsTTM = numeric(row?.eps);
+    const epsTTM = quoteEpsTTM ?? stock.epsTTM;
+    updatedCount++;
+    return {
+      ...stock,
+      price,
+      epsTTM,
+      quoteEpsTTM,
+      peRatio: epsTTM > 0 ? price / epsTTM : 0,
+      dayChangePct: numeric(row?.changePercentage ?? row?.changesPercentage) ?? 0,
+      marketPriceAt,
+      quoteSource: SOURCE,
+      lastUpdated: timestamp,
+      isLive: true,
+    };
   });
 
-  const updatedCount = updatedViaFmp + updatedViaYahoo;
-  const sourceLabel =
-    updatedViaFmp > 0 && updatedViaYahoo > 0
-      ? 'FMP + Yahoo Finance'
-      : updatedViaFmp > 0
-        ? 'Financial Modeling Prep'
-        : 'Yahoo Finance (gratuit)';
-
   if (updatedCount === 0) {
-    return {
-      updatedStocks: stocks,
-      updatedCount: 0,
-      skippedCount: stocks.length,
-      sourceLabel: 'Référence',
-      timestamp,
-      error:
-        fmpError ||
-        'Impossible de récupérer les cotations en direct pour le moment. Valeurs de référence conservées.',
-    };
+    return { ...referenceResult, error: error ?? 'Aucun cours daté compatible. Vérifie la couverture de ton offre FMP.' };
   }
-
-  let warning: string | undefined;
-  if (fmpError && updatedViaYahoo > 0) {
-    warning = `${fmpError} ${updatedViaYahoo} titre(s) actualisé(s) via Yahoo Finance.`;
-  } else if (skippedCount > 0) {
-    warning = `${updatedCount} titre(s) actualisé(s) via ${sourceLabel}. ${skippedCount} titre(s) ont conservé leurs données de référence.`;
-  }
-
+  const skippedCount = stocks.length - updatedCount;
   return {
     updatedStocks,
     updatedCount,
     skippedCount,
-    sourceLabel,
+    sourceLabel: SOURCE,
     timestamp,
-    warning,
+    warning: skippedCount ? `${updatedCount} cours mis à jour. ${skippedCount} titres gardent leur dernier cours disponible.` : undefined,
   };
 }
 
 export async function fetchSingleStockFundamentals(
-  ticker: string,
+  stock: StockAsset,
   apiKey: string
 ): Promise<Partial<StockAsset> | null> {
-  const cleanKey = apiKey.trim();
+  const key = apiKey.trim();
+  if (!key) return null;
+  const { ticker: symbol, currency } = stock;
+  const [income, cash, trailingIncome, trailingCash, ratios] = await Promise.allSettled([
+    fmpRows('income-statement', { symbol, period: 'annual', limit: '3' }, key),
+    fmpRows('cash-flow-statement', { symbol, period: 'annual', limit: '3' }, key),
+    fmpRows('income-statement-ttm', { symbol, limit: '1' }, key),
+    fmpRows('cash-flow-statement-ttm', { symbol, limit: '1' }, key),
+    fmpRows('key-metrics-ttm', { symbol }, key),
+  ]);
+  const fromCurrency = (result: PromiseSettledResult<FmpRow[]>) =>
+    result.status === 'fulfilled'
+      ? result.value.filter((row) => row.symbol === symbol && row.reportedCurrency === currency)
+      : [];
 
-  // 1. Essai FMP si clé présente
-  if (cleanKey) {
-    try {
-      const [ratiosRes, metricsRes] = await Promise.all([
-        fetch(
-          `${FMP_STABLE_BASE}/ratios-ttm?symbol=${encodeURIComponent(ticker)}&apikey=${encodeURIComponent(cleanKey)}`
-        ),
-        fetch(
-          `${FMP_STABLE_BASE}/key-metrics-ttm?symbol=${encodeURIComponent(ticker)}&apikey=${encodeURIComponent(cleanKey)}`
-        ),
-      ]);
+  const cashByDate = new Map(fromCurrency(cash).map((row) => [row.date, numeric(row.freeCashFlow)]));
+  const periods = fromCurrency(income).flatMap((row) => {
+    const dilutedEps = numeric(row.epsDiluted);
+    if (typeof row.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || dilutedEps === null) return [];
+    return [{ date: row.date, dilutedEps, freeCashFlow: cashByDate.get(row.date) ?? null }];
+  }).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
 
-      const patch: Partial<StockAsset> = {};
-
-      if (ratiosRes.ok) {
-        const ratiosJson = await ratiosRes.json();
-        const r: FmpRatiosTtmItem | undefined = Array.isArray(ratiosJson)
-          ? ratiosJson[0]
-          : undefined;
-        if (r) {
-          if (
-            typeof r.debtToEquityRatioTTM === 'number' &&
-            Number.isFinite(r.debtToEquityRatioTTM)
-          ) {
-            patch.debtToEquity = Number(r.debtToEquityRatioTTM.toFixed(2));
-          }
-          if (
-            typeof r.dividendYieldTTM === 'number' &&
-            Number.isFinite(r.dividendYieldTTM)
-          ) {
-            patch.dividendYieldPct = Number((r.dividendYieldTTM * 100).toFixed(2));
-          }
-          if (
-            typeof r.priceToEarningsRatioTTM === 'number' &&
-            r.priceToEarningsRatioTTM > 0
-          ) {
-            patch.peRatio = Number(r.priceToEarningsRatioTTM.toFixed(2));
-          }
-        }
-      }
-
-      if (metricsRes.ok) {
-        const metricsJson = await metricsRes.json();
-        const m: FmpKeyMetricsTtmItem | undefined = Array.isArray(metricsJson)
-          ? metricsJson[0]
-          : undefined;
-        if (m) {
-          if (
-            typeof m.netIncomePerShareTTM === 'number' &&
-            m.netIncomePerShareTTM !== 0
-          ) {
-            patch.epsTTM = Number(m.netIncomePerShareTTM.toFixed(2));
-          }
-          if (
-            patch.debtToEquity === undefined &&
-            typeof m.debtToEquityTTM === 'number' &&
-            Number.isFinite(m.debtToEquityTTM)
-          ) {
-            patch.debtToEquity = Number(m.debtToEquityTTM.toFixed(2));
-          }
-          if (
-            patch.dividendYieldPct === undefined &&
-            typeof m.dividendYieldTTM === 'number' &&
-            Number.isFinite(m.dividendYieldTTM)
-          ) {
-            patch.dividendYieldPct = Number((m.dividendYieldTTM * 100).toFixed(2));
-          }
-        }
-      }
-
-      if (Object.keys(patch).length > 0) {
-        return patch;
-      }
-    } catch {
-      // Poursuit vers le fallback Yahoo Finance gratuit
-    }
-  }
-
-  // 2. Fallback gratuit /api/fundamentals (US, Europe, Asie)
-  try {
-    const res = await fetch(
-      `/api/fundamentals?symbol=${encodeURIComponent(ticker)}`
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (data && data.patch && Object.keys(data.patch).length > 0) {
-      return data.patch as Partial<StockAsset>;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  const trailing = fromCurrency(trailingIncome)[0];
+  const trailingEps = numeric(trailing?.epsDiluted);
+  if (!periods.length && trailingEps === null) return null;
+  const trailingOperatingCash = fromCurrency(trailingCash).find((row) => row.date === trailing?.date);
+  const metrics = ratios.status === 'fulfilled' ? ratios.value.find((row) => row.symbol === symbol) : undefined;
+  const financialHistory: FinancialHistory = {
+    source: SOURCE,
+    checkedAt: new Date().toISOString(),
+    periods,
+    trailingEps,
+    operatingCashFlowTTM: numeric(trailingOperatingCash?.operatingCashFlow),
+    netDebtToEbitda: numeric(metrics?.netDebtToEBITDATTM),
+  };
+  return {
+    financialHistory,
+    ...(trailingEps === null ? {} : { epsTTM: trailingEps }),
+  };
 }

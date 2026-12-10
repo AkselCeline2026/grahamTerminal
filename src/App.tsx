@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AdvisorView } from './components/AdvisorView';
 import { AlertsHistoryView } from './components/AlertsHistoryView';
 import { AuthGate } from './components/AuthGate';
 import { CompareDrawer } from './components/CompareDrawer';
@@ -40,7 +41,8 @@ import {
   WatchlistItem,
 } from './types/stock';
 import { exportStocksToCsv, formatPct, formatPrice } from './utils/formatters';
-import { enrichStocks } from './utils/graham';
+import { parseMarketImport } from './utils/marketImport';
+import { enrichStocks, needsSectorValuation } from './utils/graham';
 
 const STORAGE_KEYS = {
   THEME: 'graham_theme_pref',
@@ -50,18 +52,16 @@ const STORAGE_KEYS = {
   GROWTH_OVERRIDES: 'graham_growth_overrides',
   USERS: 'graham_users_v1',
   SESSION: 'graham_session_v1',
+  MARKET_IMPORT: 'graham_market_import_v1',
 };
-
-const ENV_FMP_API_KEY =
-  (import.meta.env.VITE_FMP_API_KEY as string | undefined)?.trim() || '';
 
 const ENV_ACCOUNTS_CONFIG =
   (import.meta.env.VITE_ACCOUNTS_CONFIG as string | undefined)?.trim() || '';
 
 const DEFAULT_SETTINGS: GrahamSettings = {
-  aaaBondYieldPct: 4.8,
-  maxGrowthCapPct: 15,
-  fmpApiKey: ENV_FMP_API_KEY,
+  aaaBondYieldPct: 6.08,
+  maxGrowthCapPct: 5,
+  fmpApiKey: '',
   refreshInterval: 'OFF',
   browserNotificationsEnabled: false,
 };
@@ -123,7 +123,7 @@ export default function App() {
     }
   });
 
-  const [activeView, setActiveView] = useState<ActiveTabView>('screener');
+  const [activeView, setActiveView] = useState<ActiveTabView>('advisor');
   const [activeMarket, setActiveMarket] = useState<MarketRegion>('US');
 
   const [{ initialUsers, initialInvite }] = useState(getInitialUsersAndInvite);
@@ -148,7 +148,13 @@ export default function App() {
     };
   });
 
-  const [stocks, setStocks] = useState<StockAsset[]>(STOCK_UNIVERSE);
+  const [localMarket, setLocalMarket] = useState<Record<string, Partial<StockAsset>>>(() => {
+    const saved = loadFromStorage<Record<string, Partial<StockAsset>>>(STORAGE_KEYS.MARKET_IMPORT, {});
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  });
+  const [stocks, setStocks] = useState<StockAsset[]>(() =>
+    STOCK_UNIVERSE.map((stock) => ({ ...stock, ...localMarket[stock.ticker] }))
+  );
   const stocksRef = useRef<StockAsset[]>(stocks);
   stocksRef.current = stocks;
   const [syncedMarkets, setSyncedMarkets] = useState<
@@ -158,8 +164,6 @@ export default function App() {
     EU: false,
     ASIA: false,
   });
-  const syncedMarketsRef = useRef(syncedMarkets);
-  syncedMarketsRef.current = syncedMarkets;
   const [settings, setSettings] = useState<GrahamSettings>(() => {
     const loaded = loadFromStorage<GrahamSettings>(
       STORAGE_KEYS.SETTINGS,
@@ -168,7 +172,8 @@ export default function App() {
     return {
       ...DEFAULT_SETTINGS,
       ...loaded,
-      fmpApiKey: loaded.fmpApiKey || ENV_FMP_API_KEY,
+      maxGrowthCapPct: Math.max(0, Math.min(5, loaded.maxGrowthCapPct ?? DEFAULT_SETTINGS.maxGrowthCapPct)),
+      fmpApiKey: '',
     };
   });
   const [growthOverrides, setGrowthOverrides] = useState<Record<string, number>>(
@@ -192,11 +197,13 @@ export default function App() {
   const [requireLowDebt, setRequireLowDebt] = useState(false);
   const [requireDividend, setRequireDividend] = useState(false);
   const [requirePea, setRequirePea] = useState(false);
-  const [sortField, setSortField] = useState<SortField>('marginOfSafetyPct');
+  const [sortField, setSortField] = useState<SortField>('recommendation');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
 
   // État réseau / notifications / panneau détail
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isCheckingCandidates, setIsCheckingCandidates] = useState(false);
+  const [checkedTickers, setCheckedTickers] = useState<Set<string>>(() => new Set());
   const [lastRefreshTime, setLastRefreshTime] = useState<string | undefined>(
     undefined
   );
@@ -227,7 +234,7 @@ export default function App() {
   // Persistance localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify({ ...settings, fmpApiKey: '' }));
     } catch {
       // Ignore
     }
@@ -356,12 +363,12 @@ export default function App() {
       for (const rule of watchlist) {
         if (!rule.enabled) continue;
         const st = stockMap.get(rule.ticker);
-        if (!st) continue;
+        if (!st?.marketPriceAt) continue;
 
         const mos = st.graham.marginOfSafetyPct;
         const matched =
           rule.conditionType === 'MIN_MOS'
-            ? mos !== null && mos >= rule.thresholdValue
+            ? !st.graham.provisional && mos !== null && mos >= rule.thresholdValue
             : st.price <= rule.thresholdValue;
 
         if (!matched) continue;
@@ -407,6 +414,7 @@ export default function App() {
         if (
           typeof window !== 'undefined' &&
           'Notification' in window &&
+          settings.browserNotificationsEnabled &&
           Notification.permission === 'granted'
         ) {
           try {
@@ -434,6 +442,7 @@ export default function App() {
       watchlist,
       settings.aaaBondYieldPct,
       settings.maxGrowthCapPct,
+      settings.browserNotificationsEnabled,
       growthOverrides,
       pushToast,
     ]
@@ -441,13 +450,18 @@ export default function App() {
 
   const pendingSyncCountRef = useRef(0);
 
-  // Actualisation en direct via FMP (US) + flux gratuit Yahoo Finance (Europe, Asie, Chine)
+  // Actualisation des cotations depuis le navigateur
   const syncMarket = useCallback(
     async (
       market: MarketRegion,
       options: { showToast?: boolean } = {}
     ): Promise<void> => {
       const cleanKey = settings.fmpApiKey.trim();
+      if (!cleanKey) {
+        setSyncedMarkets((previous) => previous[market] ? previous : { ...previous, [market]: true });
+        if (options.showToast) pushToast('Source de données requise', 'Ajoute une clé FMP ou importe les cours dans Paramètres.', 'warning');
+        return;
+      }
       pendingSyncCountRef.current += 1;
       setIsRefreshing(true);
       if (market === activeMarket) {
@@ -468,14 +482,33 @@ export default function App() {
         }
 
         const updatedMap = new Map(
-          result.updatedStocks.map((s) => [s.ticker, s])
+          result.updatedStocks
+            .filter((stock) => stock.lastUpdated === result.timestamp && stock.isLive)
+            .map((stock) => [stock.ticker, stock])
         );
-
-        let nextMerged: StockAsset[] = [];
-        setStocks((prev) => {
-          nextMerged = prev.map((s) => updatedMap.get(s.ticker) ?? s);
-          return nextMerged;
+        const mergeQuotes = (previous: StockAsset[]) => previous.map((stock) => {
+          const quote = updatedMap.get(stock.ticker);
+          if (!quote || (stock.marketPriceAt && (!quote.marketPriceAt || quote.marketPriceAt < stock.marketPriceAt))) {
+            return stock;
+          }
+          return {
+            ...stock,
+            price: quote.price,
+            dayChangePct: quote.dayChangePct,
+            marketPriceAt: quote.marketPriceAt,
+            quoteSource: quote.quoteSource,
+            quoteEpsTTM: quote.quoteEpsTTM,
+            epsTTM: quote.quoteEpsTTM ?? stock.epsTTM,
+            peRatio: quote.peRatio,
+            dividendYieldPct: quote.dividendYieldPct,
+            lastUpdated: quote.lastUpdated,
+            isLive: quote.isLive,
+          };
         });
+        setStocks(mergeQuotes);
+        const updatedStocks = mergeQuotes(stocksRef.current).filter((stock) =>
+          updatedMap.has(stock.ticker) && stock.lastUpdated === result.timestamp
+        );
         setSyncedMarkets((prev) => ({ ...prev, [market]: true }));
         setLastRefreshTime(result.timestamp);
 
@@ -494,9 +527,7 @@ export default function App() {
           }
         }
 
-        if (nextMerged.length > 0) {
-          evaluateWatchlistAlerts(nextMerged);
-        }
+        evaluateWatchlistAlerts(updatedStocks);
       } finally {
         pendingSyncCountRef.current = Math.max(
           0,
@@ -514,35 +545,23 @@ export default function App() {
     return syncMarket(activeMarket, { showToast: true });
   }, [syncMarket, activeMarket]);
 
-  // Synchronisation automatique en direct dès la connexion sur les 3 marchés (US, EU, Asie)
   const syncMarketRef = useRef(syncMarket);
   syncMarketRef.current = syncMarket;
-
   const currentUserId = currentUser?.id ?? null;
 
   useEffect(() => {
     if (!currentUserId) return;
-    void Promise.all([
-      syncMarketRef.current('US', { showToast: false }),
-      syncMarketRef.current('EU', { showToast: false }),
-      syncMarketRef.current('ASIA', { showToast: false }),
-    ]);
-  }, [currentUserId]);
-
-  // Synchronisation automatique si l'utilisateur bascule vers un marché pas encore synchronisé
-  useEffect(() => {
-    if (!currentUser) return;
-    if (!syncedMarketsRef.current[activeMarket]) {
+    if (activeView === 'screener') {
       void syncMarketRef.current(activeMarket, { showToast: false });
     }
-  }, [currentUser, activeMarket]);
+  }, [currentUserId, activeMarket, activeView, settings.fmpApiKey]);
 
   // Boucle de rafraîchissement automatique configurable (1 min, 5 min, 15 min)
   const refreshRef = useRef(handleRefreshPrices);
   refreshRef.current = handleRefreshPrices;
 
   useEffect(() => {
-    if (!currentUser || settings.refreshInterval === 'OFF') return;
+    if (!currentUser || !settings.fmpApiKey || settings.refreshInterval === 'OFF') return;
     const minutes = parseInt(settings.refreshInterval, 10);
     if (Number.isNaN(minutes) || minutes <= 0) return;
 
@@ -552,13 +571,19 @@ export default function App() {
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [currentUser, settings.refreshInterval]);
+  }, [currentUser, settings.fmpApiKey, settings.refreshInterval]);
 
   // Actualisation des ratios TTM pour une action unique depuis le panneau détail
   const handleRefreshSingleFundamentals = useCallback(
     async (ticker: string) => {
       const cleanKey = settings.fmpApiKey.trim();
-      const patch = await fetchSingleStockFundamentals(ticker, cleanKey);
+      const stock = stocksRef.current.find((entry) => entry.ticker === ticker);
+      if (!stock) return;
+      if (!cleanKey) {
+        pushToast('Source de données requise', 'Ajoute une clé FMP ou importe les données dans Paramètres.', 'warning');
+        return;
+      }
+      const patch = await fetchSingleStockFundamentals(stock, cleanKey);
       if (!patch) {
         pushToast(
           'Ratios TTM indisponibles',
@@ -570,14 +595,15 @@ export default function App() {
       setStocks((prev) =>
         prev.map((s) =>
           s.ticker === ticker
-            ? { ...s, ...patch, lastUpdated: new Date().toISOString(), isLive: true }
+            ? { ...s, ...patch }
             : s
         )
       );
+      const periods = patch.financialHistory?.periods.length ?? 0;
       pushToast(
-        'Fondamentaux actualisés',
-        `BPA, PER, dette et dividende mis à jour pour ${ticker}.`,
-        'info'
+        periods === 3 ? 'Historique financier chargé' : 'Historique financier partiel',
+        `${ticker} · ${periods} exercice(s) disponibles. Consulte la fiche pour voir les critères du signal.`,
+        periods === 3 ? 'info' : 'warning'
       );
     },
     [settings.fmpApiKey, pushToast]
@@ -653,6 +679,8 @@ export default function App() {
             return item.graham.intrinsicValue ?? -Infinity;
           case 'marginOfSafetyPct':
             return item.graham.marginOfSafetyPct ?? -Infinity;
+          case 'conservativeMarginPct':
+            return item.graham.conservativeMarginPct ?? -Infinity;
           case 'recommendation':
             return recommendationRank[item.graham.recommendation];
           case 'targetPrice20':
@@ -672,7 +700,11 @@ export default function App() {
       if (typeof va === 'string' && typeof vb === 'string') {
         return va.localeCompare(vb, 'fr') * dir;
       }
-      return ((va as number) - (vb as number)) * dir;
+      if (va === vb && sortField === 'recommendation') {
+        return (b.graham.conservativeMarginPct ?? b.graham.marginOfSafetyPct ?? -Infinity) -
+          (a.graham.conservativeMarginPct ?? a.graham.marginOfSafetyPct ?? -Infinity) || 0;
+      }
+      return ((va as number) - (vb as number)) * dir || 0;
     });
   }, [
     marketStocks,
@@ -731,9 +763,69 @@ export default function App() {
       setRequireLowDebt(false);
       setRequireDividend(true);
     }
-    setSortField('marginOfSafetyPct');
+    setSortField(preset === 'STRONG_BUY' ? 'conservativeMarginPct' : 'marginOfSafetyPct');
     setSortDirection('desc');
   };
+
+  const screenCandidates = filteredAndSortedStocks
+    .filter((stock) => !needsSectorValuation(stock) && stock.epsTTM > 0 &&
+      stock.graham.provisional && !checkedTickers.has(stock.ticker))
+    .sort((a, b) => (b.graham.marginOfSafetyPct ?? -Infinity) - (a.graham.marginOfSafetyPct ?? -Infinity) || 0)
+    .slice(0, 9);
+
+  const handleCheckCandidates = async () => {
+    setIsCheckingCandidates(true);
+    const patches = new Map<string, Partial<StockAsset>>();
+    try {
+      for (let index = 0; index < screenCandidates.length; index += 3) {
+        const batch = screenCandidates.slice(index, index + 3);
+        await Promise.all(batch.map(async (stock) => {
+          const patch = await fetchSingleStockFundamentals(stock, settings.fmpApiKey);
+          if (patch) patches.set(stock.ticker, patch);
+        }));
+      }
+      setStocks((previous) => previous.map((stock) => {
+        const patch = patches.get(stock.ticker);
+        return patch ? { ...stock, ...patch } : stock;
+      }));
+      setCheckedTickers((previous) => new Set([...previous, ...screenCandidates.map(({ ticker }) => ticker)]));
+      const complete = [...patches.values()].filter((patch) => patch.financialHistory?.periods.length === 3).length;
+      pushToast(
+        'Vérification terminée',
+        `${complete} historique(s) de trois exercices sur ${screenCandidates.length} titres contrôlés.`,
+        complete === screenCandidates.length ? 'info' : 'warning'
+      );
+    } finally {
+      setIsCheckingCandidates(false);
+    }
+  };
+
+  const handleImportMarket = async (file: File) => {
+    if (file.size > 2_000_000) throw new Error('Choisis un fichier JSON de moins de 2 Mo.');
+    const patches = parseMarketImport(await file.text(), STOCK_UNIVERSE);
+    setStocks((previous) => previous.map((stock) => {
+      const patch = patches[stock.ticker];
+      return patch ? { ...stock, ...patch } : stock;
+    }));
+    setLocalMarket((previous) => {
+      const updated = { ...previous };
+      for (const [ticker, patch] of Object.entries(patches)) updated[ticker] = { ...updated[ticker], ...patch };
+      return updated;
+    });
+    setCheckedTickers(new Set());
+    evaluateWatchlistAlerts(stocksRef.current.filter((stock) => patches[stock.ticker]).map((stock) => ({
+      ...stock, ...patches[stock.ticker],
+    })));
+    return Object.keys(patches).length;
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.MARKET_IMPORT, JSON.stringify(localMarket));
+    } catch {
+      // L’import reste utilisable pendant la session.
+    }
+  }, [localMarket]);
 
   const handleToggleCompare = (ticker: string) => {
     setComparedTickers((prev) => {
@@ -814,9 +906,6 @@ export default function App() {
 
   const handleSelectView = (view: ActiveTabView) => {
     setActiveView(view);
-    if (view === 'alerts' && unreadAlertsCount > 0) {
-      // Marque les alertes comme lues à l'ouverture? Gardons un bouton explicite ou marquons après lecture : laissons le bouton "Tout marquer comme lu" visible pour que l'utilisateur voie quelles alertes sont nouvelles !
-    }
   };
 
   if (!currentUser) {
@@ -831,7 +920,7 @@ export default function App() {
         onAuthenticated={(sessionUser) => {
           setInvitedUser(null);
           setCurrentUser(sessionUser);
-          setActiveView('screener');
+          setActiveView('advisor');
         }}
       />
     );
@@ -906,6 +995,26 @@ export default function App() {
               onResetFilters={handleResetFilters}
             />
 
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-[#111827]">
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Vérifie les fondamentaux des titres filtrés les plus décotés. « Fortement acheter » exige une décote prudente d’au moins 30 %.
+              </p>
+              <button
+                type="button"
+                onClick={handleCheckCandidates}
+                disabled={!settings.fmpApiKey || isCheckingCandidates || screenCandidates.length === 0}
+                className="rounded-md bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+              >
+                {!settings.fmpApiKey
+                  ? 'Clé FMP requise'
+                  : isCheckingCandidates
+                  ? 'Vérification en cours…'
+                  : screenCandidates.length
+                    ? `Vérifier ${screenCandidates.length} titre(s)`
+                    : 'Aucun titre à vérifier dans ce filtre'}
+              </button>
+            </div>
+
             <StockTable
               stocks={filteredAndSortedStocks}
               sortField={sortField}
@@ -926,6 +1035,17 @@ export default function App() {
               onResetFilters={handleResetFilters}
             />
           </>
+        )}
+
+        {activeView === 'advisor' && (
+          <AdvisorView
+            key={currentUser.id}
+            stocks={enrichedAllStocks}
+            storageKey={`graham_advisor_v1:${currentUser.id}`}
+            onSelectStock={(stock) => setSelectedTicker(stock.ticker)}
+            onOpenScreener={() => setActiveView('screener')}
+            onOpenSettings={() => setActiveView('settings')}
+          />
         )}
 
         {activeView === 'watchlist' && (
@@ -1020,20 +1140,18 @@ export default function App() {
           <SettingsView
             settings={settings}
             onSaveSettings={setSettings}
+            onImportMarket={handleImportMarket}
             onResetLocalAdjustments={() => {
-              setStocks(STOCK_UNIVERSE);
+              setStocks(STOCK_UNIVERSE.map((stock) => ({ ...stock, ...localMarket[stock.ticker] })));
+              setCheckedTickers(new Set());
               setGrowthOverrides({});
               setSyncedMarkets({ US: false, EU: false, ASIA: false });
               setLastRefreshTime(undefined);
               setApiNotice(null);
-              void Promise.all([
-                syncMarket('US', { showToast: false }),
-                syncMarket('EU', { showToast: false }),
-                syncMarket('ASIA', { showToast: false }),
-              ]).then(() => {
+              void syncMarket(activeMarket, { showToast: false }).then(() => {
                 pushToast(
-                  'Données synchronisées',
-                  'Vos taux personnalisés ont été réinitialisés et les cours en direct ont été actualisés.',
+                  'Ajustements réinitialisés',
+                  'Les hypothèses de croissance personnalisées ont été effacées.',
                   'info'
                 );
               });
@@ -1049,9 +1167,7 @@ export default function App() {
           <span>
             Graham Terminal · Analyse quantitative selon la formule révisée de Benjamin Graham (1974)
           </span>
-          <span>
-            Outil d&apos;aide à l&apos;analyse — ne constitue pas un conseil en investissement.
-          </span>
+          <span>Analyse et simulation personnelles</span>
         </div>
       </footer>
 
@@ -1059,13 +1175,14 @@ export default function App() {
         stock={selectedStock}
         aaaBondYieldPct={settings.aaaBondYieldPct}
         maxGrowthCapPct={settings.maxGrowthCapPct}
-        hasApiKey={Boolean(settings.fmpApiKey.trim())}
         watchlistItem={selectedStock ? watchlistMap[selectedStock.ticker] : undefined}
         onClose={() => setSelectedTicker(null)}
         onChangeCustomGrowth={handleChangeCustomGrowth}
         onUpsertWatchlist={handleUpsertWatchlist}
         onRemoveWatchlist={handleRemoveWatchlist}
         onRefreshSingleFundamentals={handleRefreshSingleFundamentals}
+        onOpenDataSettings={() => { setSelectedTicker(null); setActiveView('settings'); }}
+        hasApiKey={Boolean(settings.fmpApiKey.trim())}
       />
 
       <CompareDrawer

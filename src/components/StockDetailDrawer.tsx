@@ -11,8 +11,9 @@ import { computeIntrinsicAt } from '../utils/graham';
 interface StockDetailDrawerProps {
   stock: EnrichedStock | null;
   aaaBondYieldPct: number;
-  maxGrowthCapPct: number;
   hasApiKey: boolean;
+  onOpenDataSettings: () => void;
+  maxGrowthCapPct: number;
   watchlistItem?: WatchlistItem;
   onClose: () => void;
   onChangeCustomGrowth: (ticker: string, growth: number | undefined) => void;
@@ -24,8 +25,9 @@ interface StockDetailDrawerProps {
 export function StockDetailDrawer({
   stock,
   aaaBondYieldPct,
-  maxGrowthCapPct,
   hasApiKey,
+  onOpenDataSettings,
+  maxGrowthCapPct,
   watchlistItem,
   onClose,
   onChangeCustomGrowth,
@@ -185,7 +187,7 @@ export function StockDetailDrawer({
 
             <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#111827]">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Valeur Graham (V)
+                Valeur centrale
               </div>
               <div className="mt-1 font-mono text-base font-semibold text-blue-600 dark:text-blue-400 tabular-nums">
                 {formatPrice(graham.intrinsicValue, stock.currency)}
@@ -194,13 +196,61 @@ export function StockDetailDrawer({
 
             <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#111827]">
               <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                Marge de sécurité
+                Décote centrale
               </div>
               <div className={`mt-1 font-mono text-base font-semibold tabular-nums ${mosColor}`}>
                 {formatPct(graham.marginOfSafetyPct)}
               </div>
             </div>
           </div>
+
+          <section className="space-y-3 rounded-lg border border-slate-200 p-4 text-xs dark:border-slate-800">
+            <h3 className="font-semibold text-slate-900 dark:text-slate-100">Scénario prudent</h3>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                ['Valeur prudente', formatPrice(graham.conservativeValue, stock.currency)],
+                ['Décote prudente', formatPct(graham.conservativeMarginPct)],
+                ['Seuil « Fortement acheter »', formatPrice(graham.strongBuyPrice, stock.currency)],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <div className="text-slate-600 dark:text-slate-400">{label}</div>
+                  <div className="mt-1 font-mono font-semibold text-slate-950 dark:text-slate-50">{value}</div>
+                </div>
+              ))}
+            </div>
+            {graham.valuationEps !== null && (
+              <p className="text-slate-600 dark:text-slate-300">
+                Croissance nulle et taux AAA majoré de 0,5 point. Avec l’historique disponible, le BPA retenu est le plus faible entre le BPA TTM et la médiane des trois exercices.
+                {graham.provisional && ' Le scénario central reste indicatif tant que les données ne sont pas vérifiées.'}
+              </p>
+            )}
+            {graham.qualityReasons.length > 0 && (
+              <ul className="list-disc space-y-1 pl-4 text-slate-700 dark:text-slate-300">
+                {graham.qualityReasons.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            )}
+            {stock.financialHistory?.reference && <p className="text-slate-600 dark:text-slate-300">Référence saisie · {stock.financialHistory.reference}</p>}
+            {stock.financialHistory && (
+              <dl className="grid gap-2 text-slate-600 sm:grid-cols-2 dark:text-slate-300">
+                <div>
+                  <dt>BPA des exercices disponibles · {stock.financialHistory.source}</dt>
+                  <dd className="font-mono">
+                    {stock.financialHistory.periods.map(({ date, dilutedEps }) =>
+                      `${date.slice(0, 7)} · ${formatPrice(dilutedEps, stock.currency)}`
+                    ).join(' / ') || 'Indisponible'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Dette nette / EBITDA</dt>
+                  <dd className="font-mono">
+                    {stock.financialHistory.netDebtToEbitda === null
+                      ? 'Indisponible'
+                      : `${stock.financialHistory.netDebtToEbitda.toFixed(2)}×`}
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </section>
 
           {/* Détail formule et édition personnalisée de g */}
           <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 space-y-4">
@@ -210,7 +260,7 @@ export function StockDetailDrawer({
               </h3>
               <button
                 type="button"
-                onClick={handleFetchFundamentals}
+                onClick={hasApiKey ? handleFetchFundamentals : onOpenDataSettings}
                 disabled={loadingFundamentals}
                 className="inline-flex items-center gap-1.5 text-[11px] text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
               >
@@ -219,17 +269,15 @@ export function StockDetailDrawer({
                   aria-hidden="true"
                 />
                 <span>
-                  {hasApiKey
-                    ? 'Actualiser ratios TTM'
-                    : 'Actualiser ratios TTM (gratuit)'}
+                  {loadingFundamentals ? 'Vérification en cours…' : hasApiKey ? 'Actualiser les fondamentaux' : 'Configurer les données'}
                 </span>
               </button>
             </div>
 
             <div className="p-3 rounded bg-slate-50 dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 font-mono text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
-              V = ({formatPrice(stock.epsTTM, stock.currency)} × (8,5 + 2 ×{' '}
+              V = ({formatPrice(graham.valuationEps, stock.currency)} × (8,5 + 2 ×{' '}
               {graham.gEffective.toFixed(1).replace('.', ',')}) × 4,4) /{' '}
-              {aaaBondYieldPct.toFixed(1).replace('.', ',')} ={' '}
+              {aaaBondYieldPct.toFixed(2).replace('.', ',')} ={' '}
               <span className="font-semibold text-slate-950 dark:text-white">
                 {formatPrice(graham.intrinsicValue, stock.currency)}
               </span>
@@ -242,7 +290,7 @@ export function StockDetailDrawer({
                   htmlFor="custom-g-slider"
                   className="text-slate-700 dark:text-slate-300 font-medium"
                 >
-                  Taux de croissance estimé sur 5 ans (g)
+                  Hypothèse de croissance (g)
                 </label>
                 <div className="flex items-center gap-2">
                   <span className="font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
@@ -271,7 +319,7 @@ export function StockDetailDrawer({
                 id="custom-g-slider"
                 type="range"
                 min="0"
-                max={Math.max(maxGrowthCapPct, 20)}
+                max={maxGrowthCapPct}
                 step="0.5"
                 value={activeGrowthInput}
                 onChange={(e) =>
@@ -280,7 +328,7 @@ export function StockDetailDrawer({
                 className="w-full accent-blue-600 cursor-pointer"
               />
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Plafond de sécurité global actif : {maxGrowthCapPct} %. Ajustez ce curseur pour tester la sensibilité de votre hypothèse de croissance.
+                Le scénario central retient au plus {maxGrowthCapPct} % et la croissance constatée. Le scénario prudent utilise 0 %.
               </p>
 
               {/* Croissance implicite du marché vs estimation */}
@@ -434,7 +482,7 @@ export function StockDetailDrawer({
                           </td>
                           {[-0.5, 0, 0.5].map((dy) => {
                             const yVal = Math.max(0.5, aaaBondYieldPct + dy);
-                            const vCell = computeIntrinsicAt(stock.epsTTM, gVal, yVal);
+                            const vCell = graham.valuationEps === null ? null : computeIntrinsicAt(graham.valuationEps, gVal, yVal);
                             const mosCell =
                               vCell && vCell > 0
                                 ? ((vCell - stock.price) / vCell) * 100
@@ -469,7 +517,7 @@ export function StockDetailDrawer({
           {/* Critères défensifs de Graham */}
           <div className="space-y-2.5">
             <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Checklist défensive de Graham ({graham.defensiveScore} / 3)
+              Ratios de repérage ({graham.defensiveScore} / 3)
             </h3>
             <div className="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
               {[

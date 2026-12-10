@@ -194,6 +194,16 @@ export function CompareDrawer({
               </tr>
 
               <tr>
+                <th scope="row" className="px-3 py-2.5 text-left text-xs font-medium text-slate-600 dark:text-slate-400">
+                  Décote prudente
+                </th>
+                {stocks.map((stock) => (
+                  <td key={stock.ticker} className="px-3 py-2.5 text-right font-mono tabular-nums">
+                    {formatPct(stock.graham.conservativeMarginPct)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
                 <td className="py-2.5 pr-4 text-slate-600 dark:text-slate-400">
                   Prix cible (-20 %)
                 </td>

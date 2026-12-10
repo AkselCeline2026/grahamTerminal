@@ -1,6 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 
-export type ActiveTabView = 'screener' | 'watchlist' | 'alerts' | 'users' | 'settings';
+export type ActiveTabView = 'advisor' | 'screener' | 'watchlist' | 'alerts' | 'users' | 'settings';
 
 interface TopBarProps {
   activeView: ActiveTabView;
@@ -20,6 +20,7 @@ export function TopBar({
   watchlistCount,
 }: TopBarProps) {
   const navItems: { id: ActiveTabView; label: string; count?: number; alertActive?: boolean }[] = [
+    { id: 'advisor', label: 'Conseiller' },
     { id: 'screener', label: 'Screener' },
     { id: 'watchlist', label: 'Watchlist', count: watchlistCount },
     {
@@ -29,16 +30,16 @@ export function TopBar({
       alertActive: unreadAlertsCount > 0,
     },
     { id: 'users', label: 'CMS Comptes' },
-    { id: 'settings', label: 'Paramètres API' },
+    { id: 'settings', label: 'Paramètres' },
   ];
 
   return (
     <header className="border-b border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0E131D]">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 min-h-14 flex flex-wrap items-center justify-between gap-x-4 sm:gap-x-8">
         {/* Zone 1 : Wordmark unique sur une ligne */}
         <button
           type="button"
-          onClick={() => onSelectView('screener')}
+          onClick={() => onSelectView('advisor')}
           className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
         >
           Graham Terminal
@@ -47,7 +48,7 @@ export function TopBar({
         {/* Zone 2 : Navigation principale concise sur une ligne */}
         <nav
           aria-label="Navigation principale"
-          className="flex items-center gap-4 sm:gap-7 overflow-x-auto no-scrollbar"
+          className="order-last sm:order-none w-full sm:w-auto flex flex-1 items-center gap-4 sm:gap-7 overflow-x-auto no-scrollbar"
         >
           {navItems.map((item) => {
             const isActive = activeView === item.id;

@@ -109,7 +109,7 @@ export function FilterToolbar({
       <div className="px-4 py-3 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           <span className="font-medium text-slate-900 dark:text-slate-100">
-            Formule révisée de Graham :
+            Modèle de valorisation Graham :
           </span>
           <code className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 text-blue-700 dark:text-blue-400">
             V = (BPA × (8,5 + 2g) × 4,4) / Y
@@ -119,18 +119,18 @@ export function FilterToolbar({
         <div className="flex flex-wrap items-center gap-4">
           <label className="inline-flex items-center gap-2 text-xs">
             <span className="text-slate-600 dark:text-slate-400 whitespace-nowrap">
-              Taux obligations AAA (Y) :
+              Taux AAA saisi :
             </span>
             <div className="inline-flex items-center border border-slate-300 dark:border-slate-700 rounded-md bg-slate-50 dark:bg-[#0B0F17] px-2 py-1 focus-within:ring-2 focus-within:ring-blue-500">
               <input
                 type="number"
-                step="0.1"
+                step="0.01"
                 min="0.5"
                 max="15"
                 value={aaaBondYieldPct}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
-                  if (!Number.isNaN(v)) onChangeAaaBondYieldPct(v);
+                  if (v >= 0.5 && v <= 15) onChangeAaaBondYieldPct(v);
                 }}
                 className="w-14 bg-transparent font-mono text-xs text-right text-slate-900 dark:text-slate-100 focus:outline-none tabular-nums"
               />
@@ -147,11 +147,11 @@ export function FilterToolbar({
                 type="number"
                 step="0.5"
                 min="0"
-                max="30"
+                max="5"
                 value={maxGrowthCapPct}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
-                  if (!Number.isNaN(v)) onChangeMaxGrowthCapPct(v);
+                  if (v >= 0 && v <= 5) onChangeMaxGrowthCapPct(v);
                 }}
                 className="w-14 bg-transparent font-mono text-xs text-right text-slate-900 dark:text-slate-100 focus:outline-none tabular-nums"
               />

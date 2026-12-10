@@ -49,32 +49,19 @@ export function MarketOverview({
   onSelectStock,
   apiNotice,
 }: MarketOverviewProps) {
-  const validMosStocks = marketStocks.filter(
-    (s) => s.graham.marginOfSafetyPct !== null
+  const verified = marketStocks.filter((stock) =>
+    !stock.graham.provisional && stock.graham.conservativeMarginPct !== null
   );
-  const bargains20 = validMosStocks.filter(
-    (s) => (s.graham.marginOfSafetyPct ?? -Infinity) >= 20
+  const buySignals = verified.filter((stock) =>
+    stock.graham.recommendation === 'STRONG_BUY' || stock.graham.recommendation === 'BUY'
   );
-  const defensive3of3 = marketStocks.filter(
-    (s) => s.graham.defensiveScore === 3
-  );
+  const avgMos = verified.length
+    ? verified.reduce((total, stock) => total + (stock.graham.conservativeMarginPct ?? 0), 0) / verified.length
+    : null;
 
-  const avgMos =
-    validMosStocks.length > 0
-      ? validMosStocks.reduce(
-          (acc, s) => acc + (s.graham.marginOfSafetyPct ?? 0),
-          0
-        ) / validMosStocks.length
-      : null;
-
-  const bestBargain =
-    validMosStocks.length > 0
-      ? [...validMosStocks].sort(
-          (a, b) =>
-            (b.graham.marginOfSafetyPct ?? -Infinity) -
-            (a.graham.marginOfSafetyPct ?? -Infinity)
-        )[0]
-      : null;
+  const bestBargain = marketStocks
+    .filter((stock) => stock.graham.recommendation === 'STRONG_BUY')
+    .sort((a, b) => (b.graham.conservativeMarginPct ?? 0) - (a.graham.conservativeMarginPct ?? 0))[0];
 
   return (
     <section className="space-y-4">
@@ -117,8 +104,8 @@ export function MarketOverview({
           <div className="text-xs text-slate-600 dark:text-slate-400 mr-1">
             <span>
               {hasApiKey
-                ? 'FMP (US) + Yahoo Finance (EU/Asie)'
-                : 'Flux en direct · Yahoo Finance'}
+                ? 'Financial Modeling Prep'
+                : 'Données locales et de référence'}
             </span>
             <span className="mx-1.5" aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
@@ -196,29 +183,29 @@ export function MarketOverview({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Univers analysé
+            Titres suivis
           </div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2">
             <span className="font-mono text-2xl font-semibold text-slate-900 dark:text-slate-50 tabular-nums">
               {marketStocks.length}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {defensive3of3.length} profil(s) défensif(s) 3/3
+              {verified.length} scénario(s) prudent(s)
             </span>
           </div>
         </div>
 
         <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Opportunités (Marge ≥ 20 %)
+            Signaux d’achat
           </div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2">
             <span className="font-mono text-2xl font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-              {bargains20.length}
+              {buySignals.length}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               {marketStocks.length > 0
-                ? `${Math.round((bargains20.length / marketStocks.length) * 100)} % du marché`
+                ? `${Math.round((buySignals.length / marketStocks.length) * 100)} % du marché`
                 : '0 %'}
             </span>
           </div>
@@ -226,7 +213,7 @@ export function MarketOverview({
 
         <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Marge de sécurité moyenne
+            Décote prudente moyenne
           </div>
           <div className="mt-1.5 flex items-baseline justify-between gap-2">
             <span
@@ -241,7 +228,7 @@ export function MarketOverview({
               {formatPct(avgMos)}
             </span>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              {avgMos !== null && avgMos >= 0 ? 'Décote globale' : 'Prime globale'}
+              {avgMos !== null && avgMos >= 0 ? 'Décote' : avgMos === null ? '' : 'Prime'}
             </span>
           </div>
         </div>
@@ -253,7 +240,7 @@ export function MarketOverview({
           className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] hover:border-blue-500/50 dark:hover:border-blue-500/50 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            Meilleure décote Graham
+            Meilleure décote prudente validée
           </div>
           {bestBargain ? (
             <div className="mt-1.5 flex items-baseline justify-between gap-2">
@@ -261,11 +248,11 @@ export function MarketOverview({
                 {bestBargain.ticker}
               </span>
               <span className="font-mono text-base font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-                {formatPct(bestBargain.graham.marginOfSafetyPct)}
+                {formatPct(bestBargain.graham.conservativeMarginPct)}
               </span>
             </div>
           ) : (
-            <div className="mt-1.5 font-mono text-xl text-slate-400">N/A</div>
+            <div className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Aucun signal Fortement acheter</div>
           )}
         </button>
       </div>

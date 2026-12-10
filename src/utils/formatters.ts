@@ -82,8 +82,8 @@ export function exportStocksToCsv(
     'BPA TTM',
     'Croissance g retenue (%)',
     'Taux AAA Y (%)',
-    'Valeur Intrinsèque Graham (V)',
-    'Marge de Sécurité (%)',
+    'Valeur Graham - scénario central',
+    'Décote centrale (%)',
     'Recommandation Graham',
     'Prix Cible -20%',
     'Prix Cible -30%',
@@ -91,7 +91,18 @@ export function exportStocksToCsv(
     'PER',
     'Dette / Fonds Propres',
     'Rendement Dividende (%)',
-    'Critères Défensifs (/3)',
+    'Ratios de repérage (/3)',
+    'BPA retenu',
+    'Valeur prudente',
+    'Décote prudente (%)',
+    'Seuil Fortement acheter',
+    'Évaluation provisoire',
+    'Source des fondamentaux',
+    'Contrôlés le',
+    'Date du cours',
+    'Source du cours',
+    'Référence des fondamentaux',
+    'Critères bloquants',
   ];
 
   const escapeCsv = (val: string | number | null): string => {
@@ -128,6 +139,17 @@ export function exportStocksToCsv(
     s.debtToEquity.toFixed(2),
     s.dividendYieldPct.toFixed(2),
     s.graham.defensiveScore,
+    s.graham.valuationEps?.toFixed(2) ?? null,
+    s.graham.conservativeValue?.toFixed(2) ?? null,
+    s.graham.conservativeMarginPct?.toFixed(2) ?? null,
+    s.graham.strongBuyPrice?.toFixed(2) ?? null,
+    s.graham.provisional ? 'Oui' : s.graham.valuationEps === null ? 'N/A' : 'Non',
+    s.financialHistory?.source ?? null,
+    s.financialHistory?.checkedAt ?? null,
+    s.marketPriceAt ?? null,
+    s.quoteSource ?? 'Référence',
+    s.financialHistory?.reference ?? null,
+    s.graham.qualityReasons.join(' | '),
   ]);
 
   const csvContent =

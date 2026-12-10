@@ -190,10 +190,13 @@ export function StockTable({
                 <HeaderButton field="gEffective" label="g retenu" title="Croissance annuelle estimée sur 5 ans (plafonnée)" />
               </th>
               <th className="py-2.5 px-3 text-right font-medium">
-                <HeaderButton field="intrinsicValue" label="Valeur Graham (V)" />
+                <HeaderButton field="intrinsicValue" label="Valeur centrale" />
               </th>
               <th className="py-2.5 px-3 text-right font-medium">
-                <HeaderButton field="marginOfSafetyPct" label="Marge de sécurité" />
+                <HeaderButton field="marginOfSafetyPct" label="Décote centrale" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="conservativeMarginPct" label="Décote prudente" />
               </th>
               <th className="py-2.5 px-3 text-left font-medium">
                 <HeaderButton field="recommendation" label="Recommandation" align="left" />
@@ -301,6 +304,9 @@ export function StockTable({
                           </span>
                         </>
                       )}
+                      {stock.quoteSource === 'Import local' && (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400" title={stock.marketPriceAt}>Import</span>
+                      )}
                       {stock.isLive && (
                         <>
                           <span className="mx-1.5" aria-hidden="true">·</span>
@@ -359,8 +365,12 @@ export function StockTable({
                       {formatPct(mos)}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {statusLabel}
+                      {graham.provisional ? 'Indicative' : statusLabel}
                     </div>
+                  </td>
+
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                    {formatPct(graham.conservativeMarginPct)}
                   </td>
 
                   {/* Recommandation Graham */}

@@ -24,6 +24,16 @@ export type SectorName =
   | 'Matériaux'
   | 'Immobilier';
 
+export interface FinancialHistory {
+  checkedAt: string;
+  source: 'Financial Modeling Prep' | 'Import local' | 'Yahoo Finance';
+  reference?: string;
+  periods: { date: string; dilutedEps: number; freeCashFlow: number | null }[];
+  trailingEps: number | null;
+  operatingCashFlowTTM: number | null;
+  netDebtToEbitda: number | null;
+}
+
 export interface StockAsset {
   ticker: string;
   name: string;
@@ -41,6 +51,10 @@ export interface StockAsset {
   lastUpdated?: string;
   isLive?: boolean;
   peaEligible?: boolean;
+  marketPriceAt?: string;
+  quoteSource?: 'Financial Modeling Prep' | 'Import local';
+  quoteEpsTTM?: number | null;
+  financialHistory?: FinancialHistory;
 }
 
 export type RecommendationLevel =
@@ -51,6 +65,12 @@ export type RecommendationLevel =
   | 'AVOID';
 
 export interface GrahamMetrics {
+  valuationEps: number | null;
+  provisional: boolean;
+  conservativeValue: number | null;
+  conservativeMarginPct: number | null;
+  strongBuyPrice: number | null;
+  qualityReasons: string[];
   gEffective: number;
   gWasCapped: boolean;
   impliedGrowthPct: number | null;
@@ -83,6 +103,7 @@ export type SortField =
   | 'gEffective'
   | 'intrinsicValue'
   | 'marginOfSafetyPct'
+  | 'conservativeMarginPct'
   | 'recommendation'
   | 'targetPrice20'
   | 'peRatio'

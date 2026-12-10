@@ -6,6 +6,7 @@ interface SettingsViewProps {
   settings: GrahamSettings;
   onSaveSettings: (next: GrahamSettings) => void;
   onResetLocalAdjustments: () => void;
+  onImportMarket: (file: File) => Promise<number>;
   isDark: boolean;
   onToggleTheme: () => void;
 }
@@ -14,9 +15,12 @@ export function SettingsView({
   settings,
   onSaveSettings,
   onResetLocalAdjustments,
+  onImportMarket,
   isDark,
   onToggleTheme,
 }: SettingsViewProps) {
+  const [importStatus, setImportStatus] = useState<{ message: string; error: boolean } | null>(null);
+  const [importing, setImporting] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState(settings.fmpApiKey);
   const [showKey, setShowKey] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
@@ -54,14 +58,52 @@ export function SettingsView({
     }
   };
 
+  const downloadTemplate = () => {
+    const template = [{
+      ticker: 'ADBE',
+      currency: 'USD',
+      price: null,
+      quoteDate: 'AAAA-MM-JJ',
+      financialHistory: {
+        checkedAt: 'AAAA-MM-JJ',
+        reference: '',
+        trailingEps: null,
+        operatingCashFlowTTM: null,
+        netDebtToEbitda: null,
+        periods: Array.from({ length: 3 }, () => ({ date: 'AAAA-MM-JJ', dilutedEps: null, freeCashFlow: null })),
+      },
+    }];
+    const url = URL.createObjectURL(new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'modele-donnees-graham.json';
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleImportFile = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    try {
+      const count = await onImportMarket(file);
+      setImportStatus({ message: `${count} titre(s) importé(s) sur cet appareil.`, error: false });
+    } catch (reason) {
+      setImportStatus({ message: reason instanceof Error ? reason.message : 'Import impossible.', error: true });
+    } finally {
+      input.value = '';
+      setImporting(false);
+    }
+  };
+
   return (
     <section className="max-w-3xl space-y-6">
       <div>
         <h1 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-50">
-          Paramètres API &amp; Notifications
+          Données et préférences
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Configurez votre clé Financial Modeling Prep (FMP), la fréquence d&apos;actualisation et les notifications navigateur. Toutes vos préférences restent stockées localement dans votre navigateur.
+          Choisis comment alimenter le screener et régler les alertes sur cet appareil.
         </p>
       </div>
 
@@ -77,7 +119,7 @@ export function SettingsView({
               <span>Clé API Financial Modeling Prep (FMP)</span>
             </h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Avec une clé FMP, le marché américain interroge <code className="font-mono">/stable/batch-quote</code> en priorité. Les marchés européen et asiatique (ainsi que le secours sans clé) utilisent automatiquement le relais temps réel Yahoo Finance.
+              Le navigateur contacte FMP directement. Utilise ta propre clé, conservée en mémoire jusqu’au rechargement. Les cours et fondamentaux accessibles dépendent de ton offre et de la devise des données.
             </p>
           </div>
         </div>
@@ -140,14 +182,29 @@ export function SettingsView({
               </a>{' '}
               et cliquez sur <strong>Get my API KEY here</strong>.
             </li>
-            <li>Créez un compte gratuit (plan Basic : 250 requêtes/jour sur le marché US).</li>
+            <li>Vérifie que ton offre couvre les cours groupés et les états financiers des marchés souhaités.</li>
             <li>Copiez la clé affichée dans votre tableau de bord FMP (section Dashboard) et collez-la ci-dessus.</li>
           </ol>
           <p className="pt-0.5 text-slate-500 dark:text-slate-400">
-            Les actions européennes et asiatiques conservent automatiquement leurs données de référence si votre plan FMP ne les couvre pas.
+            L’import local reste disponible quand une donnée manque ou que FMP refuse la requête.
           </p>
         </div>
       </form>
+
+      <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]" aria-labelledby="market-import">
+        <h2 id="market-import" className="text-sm font-semibold">Importer des cours et des fondamentaux</h2>
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          Charge un fichier JSON rempli à partir de tes sources. Les données restent dans ce navigateur. Pour importer uniquement des cours, retire le champ <code>financialHistory</code> du modèle.
+        </p>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <button type="button" className="font-semibold text-blue-700 hover:underline dark:text-blue-400" onClick={downloadTemplate}>Télécharger le modèle JSON</button>
+          <label>
+            <span className="sr-only">Choisir un fichier JSON de données</span>
+            <input type="file" accept=".json,application/json" disabled={importing} onChange={(e) => void handleImportFile(e.currentTarget)} className="max-w-full" />
+          </label>
+        </div>
+        {importStatus && <p role={importStatus.error ? 'alert' : 'status'} className={importStatus.error ? 'text-sm text-red-700 dark:text-red-400' : 'text-sm text-emerald-700 dark:text-emerald-400'}>{importStatus.message}</p>}
+      </section>
 
       {/* Bloc Boucle Auto-Refresh & Notifications */}
       <div className="p-5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-4">
