@@ -458,7 +458,7 @@ export default function App() {
     ]
   );
 
-  const pendingSyncCountRef = useRef(0);
+  const pendingMarketsRef = useRef(new Set<MarketRegion>());
 
   // Actualisation des cotations depuis le navigateur
   const syncMarket = useCallback(
@@ -473,7 +473,8 @@ export default function App() {
         if (options.showToast) pushToast('Source de données requise', 'Configure un fournisseur pour ce marché ou importe des cours dans Paramètres.', 'warning');
         return;
       }
-      pendingSyncCountRef.current += 1;
+      if (pendingMarketsRef.current.has(market)) return;
+      pendingMarketsRef.current.add(market);
       setIsRefreshing(true);
       if (market === activeMarket) {
         setApiNotice(null);
@@ -494,6 +495,9 @@ export default function App() {
           : await fetchFmpBatchQuotes(marketSlice, cleanKey);
 
         if (result.error) {
+          setStocks((previous) => previous.map((stock) =>
+            stock.market === market && stock.priceUpdated ? { ...stock, priceUpdated: false } : stock
+          ));
           if (market === activeMarket) {
             setApiNotice({ type: 'error', message: result.error });
             pushToast('Actualisation partielle', result.error, 'warning');
@@ -508,9 +512,10 @@ export default function App() {
             .map((stock) => [stock.ticker, stock])
         );
         const mergeQuotes = (previous: StockAsset[]) => previous.map((stock) => {
+          if (stock.market !== market) return stock;
           const quote = updatedMap.get(stock.ticker);
           if (!quote || (stock.marketPriceAt && (!quote.marketPriceAt || quote.marketPriceAt < stock.marketPriceAt))) {
-            return stock;
+            return stock.priceUpdated ? { ...stock, priceUpdated: false } : stock;
           }
           return {
             ...stock,
@@ -524,11 +529,12 @@ export default function App() {
             dividendYieldPct: quote.dividendYieldPct,
             lastUpdated: quote.lastUpdated,
             isLive: quote.isLive,
+            priceUpdated: true,
           };
         });
         setStocks(mergeQuotes);
         const updatedStocks = mergeQuotes(stocksRef.current).filter((stock) =>
-          updatedMap.has(stock.ticker) && stock.lastUpdated === result.timestamp
+          stock.market === market && stock.priceUpdated
         );
         setSyncedMarkets((prev) => ({ ...prev, [market]: true }));
         setLastRefreshTime(result.timestamp);
@@ -550,11 +556,8 @@ export default function App() {
 
         evaluateWatchlistAlerts(updatedStocks);
       } finally {
-        pendingSyncCountRef.current = Math.max(
-          0,
-          pendingSyncCountRef.current - 1
-        );
-        if (pendingSyncCountRef.current === 0) {
+        pendingMarketsRef.current.delete(market);
+        if (pendingMarketsRef.current.size === 0) {
           setIsRefreshing(false);
         }
       }
@@ -831,7 +834,7 @@ export default function App() {
     const patches = parseMarketImport(await file.text(), STOCK_UNIVERSE);
     setStocks((previous) => previous.map((stock) => {
       const patch = patches[stock.ticker];
-      return patch ? { ...stock, ...patch } : stock;
+      return patch ? { ...stock, ...patch, priceUpdated: patch.price === undefined && Boolean(stock.priceUpdated) } : stock;
     }));
     setLocalMarket((previous) => {
       const updated = { ...previous };

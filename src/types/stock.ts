@@ -51,6 +51,7 @@ export interface StockAsset {
   dividendYieldPct: number;
   lastUpdated?: string;
   isLive?: boolean;
+  priceUpdated?: boolean;
   peaEligible?: boolean;
   marketPriceAt?: string;
   quoteSource?: 'Financial Modeling Prep' | 'Twelve Data' | 'Import local';

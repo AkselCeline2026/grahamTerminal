@@ -307,12 +307,6 @@ export function StockTable({
                       {stock.quoteSource === 'Import local' && (
                         <span className="text-[11px] text-slate-500 dark:text-slate-400" title={stock.marketPriceAt}>Import</span>
                       )}
-                      {stock.isLive && (
-                        <>
-                          <span className="mx-1.5" aria-hidden="true">·</span>
-                          <span className="text-blue-600 dark:text-blue-400">Live</span>
-                        </>
-                      )}
                     </div>
                   </td>
 
@@ -329,6 +323,9 @@ export function StockTable({
                       }`}
                     >
                       {formatPct(stock.dayChangePct, true, 2)}
+                    </div>
+                    <div className={`text-[11px] ${stock.priceUpdated ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                      Prix actualisé {stock.priceUpdated ? '· Oui' : '· Non'}
                     </div>
                   </td>
 
