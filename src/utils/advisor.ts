@@ -4,6 +4,8 @@ export interface Holding {
   ticker: string;
   account: 'CTO' | 'PEA';
   valueEur: number;
+  quantity?: number;
+  isin?: string;
 }
 
 export interface AdvisorState {
@@ -15,6 +17,9 @@ export interface AdvisorState {
   stressPct: number;
   holdings: Holding[];
 }
+
+export const PORTFOLIO_TICKER = /^[A-Z0-9.^=-]{1,20}$/;
+export const PORTFOLIO_ISIN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/;
 
 export const DEFAULT_ADVISOR_STATE: AdvisorState = {
   horizon: 'UNDER_3',
@@ -42,7 +47,7 @@ export function loadAdvisorState(storageKey: string): AdvisorState {
       maxSectorPct: cleanNumber(saved.maxSectorPct, 1, 100, 30),
       stressPct: cleanNumber(saved.stressPct, 1, 100, 30),
       holdings: Array.isArray(saved.holdings) ? saved.holdings.filter((entry) =>
-        entry && typeof entry.ticker === 'string' && /^[A-Z0-9.^=-]{1,20}$/.test(entry.ticker) &&
+        entry && typeof entry.ticker === 'string' && PORTFOLIO_TICKER.test(entry.ticker) &&
         (entry.account === 'PEA' || entry.account === 'CTO') &&
         cleanNumber(entry.valueEur, 0.01, 1e9, 0) > 0
       ) : [],

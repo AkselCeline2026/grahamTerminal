@@ -10,6 +10,7 @@ import {
   type AdvisorState,
   type Holding,
 } from '../utils/advisor';
+import { PortfolioFiles } from './PortfolioFiles';
 import { formatPct, formatPrice } from '../utils/formatters';
 
 const panel = 'rounded-xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-800 dark:bg-[#111827]';
@@ -32,6 +33,7 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
   const [holdingAccount, setHoldingAccount] = useState<Holding['account']>('CTO');
   const [holdingValue, setHoldingValue] = useState('');
   const [simulationTicker, setSimulationTicker] = useState('');
+  const [profileRevision, setProfileRevision] = useState(0);
   const [savedError, setSavedError] = useState(false);
 
   useEffect(() => {
@@ -66,7 +68,7 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
       const index = current.holdings.findIndex((entry) => entry.ticker === ticker && entry.account === holdingAccount);
       return {
         ...current,
-        holdings: index < 0 ? [...current.holdings, holding] : current.holdings.map((entry, i) => i === index ? holding : entry),
+        holdings: index < 0 ? [...current.holdings, holding] : current.holdings.map((entry, i) => i === index ? { ...entry, ...holding } : entry),
       };
     });
     setHoldingTicker('');
@@ -88,7 +90,7 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={panel} aria-labelledby="advisor-profile">
           <h2 id="advisor-profile" className="text-base font-semibold">Profil d’investissement</h2>
-          <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+          <div key={profileRevision} className="mt-3 grid grid-cols-2 gap-3 text-sm">
             <label>
               Horizon
               <select className={field} value={state.horizon} onChange={(e) => update('horizon', e.target.value as AdvisorState['horizon'])}>
@@ -143,6 +145,21 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
             ))}
           </dl>
           <p className="mt-2 text-sm">Total des deux comptes <span className="font-mono font-semibold">{formatPrice(exposure.total, 'EUR')}</span></p>
+          <PortfolioFiles state={state} stocks={stocks}
+            onImport={(holdings, account, replace) => setState((current) => {
+              const tickers = new Set(holdings.map((row) => row.ticker));
+              const isins = new Set(holdings.flatMap((row) => row.isin ? [row.isin] : []));
+              const kept = current.holdings.filter((row) => row.account !== account ||
+                (!replace && !tickers.has(row.ticker) && !(row.isin && isins.has(row.isin))));
+              return { ...current, holdings: [...kept, ...holdings] };
+            })}
+            onRestore={(restored) => {
+              setState(restored);
+              setProfileRevision((current) => current + 1);
+              setHoldingTicker('');
+              setHoldingValue('');
+            }}
+          />
           <form onSubmit={saveHolding} className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
             <label>Ticker<input className={field} value={holdingTicker} required pattern={String.raw`[A-Za-z0-9.\^=\-]{1,20}`} onChange={(e) => setHoldingTicker(e.target.value.toUpperCase())} placeholder="ADBE" /></label>
             <label className="col-span-2 sm:col-span-1 sm:order-none">Compte<select aria-label="Compte de la position" className={field} value={holdingAccount} onChange={(e) => setHoldingAccount(e.target.value as Holding['account'])}><option value="CTO">{accounts.CTO}</option><option value="PEA">{accounts.PEA}</option></select></label>
@@ -153,7 +170,7 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
             <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
               {state.holdings.map((holding) => (
                 <li key={`${holding.ticker}:${holding.account}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                  <span><strong>{holding.ticker}</strong> · {accounts[holding.account]} · {formatPrice(holding.valueEur, 'EUR')}</span>
+                  <span><strong>{holding.ticker}</strong> · {accounts[holding.account]} · {formatPrice(holding.valueEur, 'EUR')}{holding.quantity !== undefined && ` · ${holding.quantity.toLocaleString('fr-FR', { maximumFractionDigits: 10 })} titre(s)`}</span>
                   <span className="flex gap-3">
                     <button className={link} type="button" onClick={() => {
                       setHoldingTicker(holding.ticker);
