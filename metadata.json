@@ -1,0 +1,6 @@
+{
+  "name": "Graham Terminal",
+  "description": "Terminal d'analyse Value Investing selon la méthode de Benjamin Graham : calcul de valeur intrinsèque, marge de sécurité, filtrage avancé et alertes temps réel sur les marchés US, Europe et Asie.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

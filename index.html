@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Graham Terminal — Valeur Intrinsèque &amp; Marge de Sécurité</title>
+    <meta
+      name="description"
+      content="Terminal d'analyse Value Investing selon la méthode de Benjamin Graham : calcul de valeur intrinsèque, marge de sécurité, filtrage avancé et alertes temps réel sur les marchés US, Europe et Asie."
+    />
+    <meta property="og:title" content="Graham Terminal — Valeur Intrinsèque &amp; Marge de Sécurité" />
+    <meta
+      property="og:description"
+      content="Identifiez les actions sous-évaluées sur les marchés Américain, Européen et Asiatique grâce à la formule révisée de Benjamin Graham."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('graham_theme_pref');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100 antialiased selection:bg-blue-500/20 selection:text-blue-600 dark:selection:text-blue-300">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

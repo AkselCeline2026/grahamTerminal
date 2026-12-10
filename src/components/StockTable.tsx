@@ -1,0 +1,346 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  Bell,
+  SlidersHorizontal,
+} from 'lucide-react';
+import {
+  EnrichedStock,
+  SortDirection,
+  SortField,
+  WatchlistItem,
+} from '../types/stock';
+import { formatPct, formatPrice, formatRatio } from '../utils/formatters';
+
+interface StockTableProps {
+  stocks: EnrichedStock[];
+  sortField: SortField;
+  sortDirection: SortDirection;
+  onSort: (field: SortField) => void;
+  onSelectStock: (stock: EnrichedStock) => void;
+  watchlistMap: Record<string, WatchlistItem>;
+  onQuickWatchlist: (stock: EnrichedStock) => void;
+  isRefreshing: boolean;
+  onResetFilters: () => void;
+}
+
+export function StockTable({
+  stocks,
+  sortField,
+  sortDirection,
+  onSort,
+  onSelectStock,
+  watchlistMap,
+  onQuickWatchlist,
+  isRefreshing,
+  onResetFilters,
+}: StockTableProps) {
+  const renderSortIcon = (field: SortField) => {
+    if (sortField !== field) {
+      return (
+        <ArrowUpDown
+          className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0"
+          aria-hidden="true"
+        />
+      );
+    }
+    return sortDirection === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+    );
+  };
+
+  const HeaderButton = ({
+    field,
+    label,
+    align = 'right',
+    title,
+  }: {
+    field: SortField;
+    label: string;
+    align?: 'left' | 'right';
+    title?: string;
+  }) => (
+    <button
+      type="button"
+      onClick={() => onSort(field)}
+      title={title}
+      className={`inline-flex items-center gap-1 font-medium hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap ${
+        align === 'right' ? 'justify-end ml-auto' : 'justify-start'
+      }`}
+    >
+      <span>{label}</span>
+      {renderSortIcon(field)}
+    </button>
+  );
+
+  if (isRefreshing && stocks.length === 0) {
+    return (
+      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+        <div className="p-4 space-y-3">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-10 rounded bg-slate-100 dark:bg-slate-800/60 animate-pulse"
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (stocks.length === 0) {
+    return (
+      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-12 text-center">
+        <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+          Aucune action ne correspond aux critères sélectionnés.
+        </p>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          Essayez d&apos;assouplir le seuil de marge de sécurité ou les filtres défensifs de Graham.
+        </p>
+        <button
+          type="button"
+          onClick={onResetFilters}
+          className="mt-4 px-4 py-2 text-xs font-medium rounded-md bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+        >
+          Réinitialiser les filtres
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0E1420] text-[11px] text-slate-600 dark:text-slate-400">
+              <th className="py-2.5 px-3 font-medium">
+                <HeaderButton field="ticker" label="Titre / Secteur" align="left" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="price" label="Cours" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="epsTTM" label="BPA (TTM)" title="Bénéfice par action sur 12 mois glissants" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="gEffective" label="g retenu" title="Croissance annuelle estimée sur 5 ans (plafonnée)" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="intrinsicValue" label="Valeur Graham (V)" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="marginOfSafetyPct" label="Marge de sécurité" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton
+                  field="targetPrice20"
+                  label="Cibles (-20 / -30 / -50 %)"
+                  title="Prix d'achat cible pour 20%, 30% et 50% de marge de sécurité"
+                />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="peRatio" label="PER" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="debtToEquity" label="Dette/FP" />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium">
+                <HeaderButton field="dividendYieldPct" label="Div." />
+              </th>
+              <th className="py-2.5 px-3 text-right font-medium whitespace-nowrap">
+                Suivi
+              </th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80 text-xs">
+            {stocks.map((stock) => {
+              const { graham } = stock;
+              const mos = graham.marginOfSafetyPct;
+              const isWatched = Boolean(watchlistMap[stock.ticker]);
+
+              const mosColorClass =
+                graham.valuationStatus === 'undervalued'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : graham.valuationStatus === 'fair'
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : graham.valuationStatus === 'overvalued'
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-slate-400';
+
+              const statusLabel =
+                graham.valuationStatus === 'undervalued'
+                  ? 'Sous-évaluée'
+                  : graham.valuationStatus === 'fair'
+                    ? 'Juste prix'
+                    : graham.valuationStatus === 'overvalued'
+                      ? 'Surévaluée'
+                      : 'Non calculable';
+
+              return (
+                <tr
+                  key={stock.ticker}
+                  onClick={() => onSelectStock(stock)}
+                  className="hover:bg-slate-50 dark:hover:bg-[#172033] transition-colors cursor-pointer group"
+                >
+                  {/* Titre + métadonnées épurées sans capsules */}
+                  <td className="py-2.5 px-3 min-w-[200px]">
+                    <div className="flex items-baseline gap-2">
+                      <span className="font-mono font-semibold text-slate-950 dark:text-slate-50">
+                        {stock.ticker}
+                      </span>
+                      <span className="text-slate-700 dark:text-slate-300 truncate max-w-[160px]">
+                        {stock.name}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>{stock.sector}</span>
+                      <span className="mx-1.5" aria-hidden="true">·</span>
+                      <span>{stock.exchange}</span>
+                      {stock.isLive && (
+                        <>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span className="text-blue-600 dark:text-blue-400">Live</span>
+                        </>
+                      )}
+                    </div>
+                  </td>
+
+                  {/* Cours */}
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div className="font-mono font-medium text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatPrice(stock.price, stock.currency)}
+                    </div>
+                    <div
+                      className={`font-mono text-[11px] tabular-nums ${
+                        stock.dayChangePct >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {formatPct(stock.dayChangePct, true, 2)}
+                    </div>
+                  </td>
+
+                  {/* BPA TTM */}
+                  <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                    {formatPrice(stock.epsTTM, stock.currency)}
+                  </td>
+
+                  {/* g retenu */}
+                  <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                    <span>{formatPct(graham.gEffective, false, 1)}</span>
+                    {(graham.gWasCapped || stock.customGrowthOverride !== undefined) && (
+                      <span
+                        title={
+                          stock.customGrowthOverride !== undefined
+                            ? 'Taux g personnalisé'
+                            : 'Plafonné par sécurité'
+                        }
+                        className="ml-1 text-[10px] text-blue-600 dark:text-blue-400"
+                      >
+                        {stock.customGrowthOverride !== undefined ? 'éd.' : 'plaf.'}
+                      </span>
+                    )}
+                  </td>
+
+                  {/* Valeur Intrinsèque Graham (V) */}
+                  <td className="py-2.5 px-3 text-right font-mono font-medium text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                    {formatPrice(graham.intrinsicValue, stock.currency)}
+                  </td>
+
+                  {/* Marge de Sécurité */}
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div className={`font-mono font-semibold tabular-nums ${mosColorClass}`}>
+                      {formatPct(mos)}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {statusLabel}
+                    </div>
+                  </td>
+
+                  {/* Prix Cibles -20% / -30% / -50% */}
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div className="font-mono text-slate-900 dark:text-slate-100 tabular-nums">
+                      {formatPrice(graham.targetPrice20, stock.currency)}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      {formatPrice(graham.targetPrice30, stock.currency)} /{' '}
+                      {formatPrice(graham.targetPrice50, stock.currency)}
+                    </div>
+                  </td>
+
+                  {/* PER */}
+                  <td
+                    className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      graham.passesPE
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {formatRatio(stock.peRatio, 1)}
+                  </td>
+
+                  {/* Dette / Fonds Propres */}
+                  <td
+                    className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap ${
+                      graham.passesDebt
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    {formatRatio(stock.debtToEquity, 2)}
+                  </td>
+
+                  {/* Dividende */}
+                  <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                    {stock.dividendYieldPct > 0
+                      ? formatPct(stock.dividendYieldPct, false, 2)
+                      : '—'}
+                  </td>
+
+                  {/* Actions */}
+                  <td
+                    className="py-2.5 px-3 text-right whitespace-nowrap"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onQuickWatchlist(stock)}
+                        title={
+                          isWatched
+                            ? 'Configuré dans la Watchlist'
+                            : 'Ajouter une alerte / Watchlist'
+                        }
+                        className={`p-1.5 rounded border transition-colors ${
+                          isWatched
+                            ? 'border-blue-500/40 bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <Bell className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectStock(stock)}
+                        title="Détail Graham & ajuster g"
+                        className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
