@@ -1,5 +1,9 @@
 import { RotateCcw, Search } from 'lucide-react';
-import { MosFilterOption, SectorName } from '../types/stock';
+import {
+  MosFilterOption,
+  RecommendationLevel,
+  SectorName,
+} from '../types/stock';
 
 interface FilterToolbarProps {
   aaaBondYieldPct: number;
@@ -10,6 +14,8 @@ interface FilterToolbarProps {
   onChangeSearchQuery: (val: string) => void;
   selectedSector: SectorName | 'ALL';
   onChangeSector: (val: SectorName | 'ALL') => void;
+  selectedRecommendation: RecommendationLevel | 'ALL';
+  onChangeRecommendation: (val: RecommendationLevel | 'ALL') => void;
   mosFilter: MosFilterOption;
   onChangeMosFilter: (val: MosFilterOption) => void;
   requireLowPE: boolean;
@@ -41,6 +47,15 @@ const MOS_OPTIONS: { value: MosFilterOption; label: string }[] = [
   { value: 'GTE_50', label: '≥ 50 %' },
 ];
 
+const RECOMMENDATIONS: { value: RecommendationLevel | 'ALL'; label: string }[] = [
+  { value: 'ALL', label: 'Toutes recommandations' },
+  { value: 'STRONG_BUY', label: 'Fortement acheter' },
+  { value: 'BUY', label: 'Acheter' },
+  { value: 'HOLD', label: 'À surveiller' },
+  { value: 'RISKY', label: 'Risqué' },
+  { value: 'AVOID', label: 'Pas acheter · À éviter' },
+];
+
 export function FilterToolbar({
   aaaBondYieldPct,
   onChangeAaaBondYieldPct,
@@ -50,6 +65,8 @@ export function FilterToolbar({
   onChangeSearchQuery,
   selectedSector,
   onChangeSector,
+  selectedRecommendation,
+  onChangeRecommendation,
   mosFilter,
   onChangeMosFilter,
   requireLowPE,
@@ -65,6 +82,7 @@ export function FilterToolbar({
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     selectedSector !== 'ALL' ||
+    selectedRecommendation !== 'ALL' ||
     mosFilter !== 'ALL' ||
     requireLowPE ||
     requireLowDebt ||
@@ -165,6 +183,32 @@ export function FilterToolbar({
               {SECTORS.map((sec) => (
                 <option key={sec.value} value={sec.value}>
                   {sec.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Filtre Recommandation */}
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="recommendation-filter"
+              className="text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap"
+            >
+              Avis :
+            </label>
+            <select
+              id="recommendation-filter"
+              value={selectedRecommendation}
+              onChange={(e) =>
+                onChangeRecommendation(
+                  e.target.value as RecommendationLevel | 'ALL'
+                )
+              }
+              className="px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+            >
+              {RECOMMENDATIONS.map((rec) => (
+                <option key={rec.value} value={rec.value}>
+                  {rec.label}
                 </option>
               ))}
             </select>

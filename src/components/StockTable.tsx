@@ -135,6 +135,9 @@ export function StockTable({
               <th className="py-2.5 px-3 text-right font-medium">
                 <HeaderButton field="marginOfSafetyPct" label="Marge de sécurité" />
               </th>
+              <th className="py-2.5 px-3 text-left font-medium">
+                <HeaderButton field="recommendation" label="Recommandation" align="left" />
+              </th>
               <th className="py-2.5 px-3 text-right font-medium">
                 <HeaderButton
                   field="targetPrice20"
@@ -261,6 +264,26 @@ export function StockTable({
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       {statusLabel}
                     </div>
+                  </td>
+
+                  {/* Recommandation Graham */}
+                  <td className="py-2.5 px-3 text-left whitespace-nowrap">
+                    <span
+                      title={graham.recommendationReason}
+                      className={`font-medium ${
+                        graham.recommendation === 'STRONG_BUY'
+                          ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                          : graham.recommendation === 'BUY'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : graham.recommendation === 'HOLD'
+                              ? 'text-slate-700 dark:text-slate-300'
+                              : graham.recommendation === 'RISKY'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {graham.recommendationLabel}
+                    </span>
                   </td>
 
                   {/* Prix Cibles -20% / -30% / -50% */}

@@ -28,6 +28,13 @@ export interface StockAsset {
   isLive?: boolean;
 }
 
+export type RecommendationLevel =
+  | 'STRONG_BUY'
+  | 'BUY'
+  | 'HOLD'
+  | 'RISKY'
+  | 'AVOID';
+
 export interface GrahamMetrics {
   gEffective: number;
   gWasCapped: boolean;
@@ -41,6 +48,9 @@ export interface GrahamMetrics {
   paysDividend: boolean;
   defensiveScore: number;
   valuationStatus: 'undervalued' | 'fair' | 'overvalued' | 'invalid';
+  recommendation: RecommendationLevel;
+  recommendationLabel: string;
+  recommendationReason: string;
 }
 
 export interface EnrichedStock extends StockAsset {
@@ -57,6 +67,7 @@ export type SortField =
   | 'gEffective'
   | 'intrinsicValue'
   | 'marginOfSafetyPct'
+  | 'recommendation'
   | 'targetPrice20'
   | 'peRatio'
   | 'debtToEquity'

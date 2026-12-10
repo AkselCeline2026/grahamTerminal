@@ -1,4 +1,9 @@
-import { EnrichedStock, GrahamMetrics, StockAsset } from '../types/stock';
+import {
+  EnrichedStock,
+  GrahamMetrics,
+  RecommendationLevel,
+  StockAsset,
+} from '../types/stock';
 
 /**
  * Formule révisée de Benjamin Graham :
@@ -13,7 +18,8 @@ export function computeGrahamMetrics(
   maxGrowthCapPct = 15,
   customGrowthPct?: number
 ): GrahamMetrics {
-  const rawGrowth = customGrowthPct !== undefined ? customGrowthPct : stock.growth5yPct;
+  const rawGrowth =
+    customGrowthPct !== undefined ? customGrowthPct : stock.growth5yPct;
   const clampedCap = Math.max(0, Math.min(maxGrowthCapPct, 30));
   const gEffective = Math.max(0, Math.min(rawGrowth, clampedCap));
   const gWasCapped = rawGrowth > clampedCap;
@@ -38,13 +44,18 @@ export function computeGrahamMetrics(
       paysDividend,
       defensiveScore,
       valuationStatus: 'invalid',
+      recommendation: 'AVOID',
+      recommendationLabel: 'Pas acheter · À éviter',
+      recommendationReason:
+        'BPA négatif ou nul : entreprise non rentable selon les critères de Graham.',
     };
   }
 
   const intrinsicValue =
     (stock.epsTTM * (8.5 + 2 * gEffective) * 4.4) / aaaBondYieldPct;
 
-  const marginOfSafetyPct = ((intrinsicValue - stock.price) / intrinsicValue) * 100;
+  const marginOfSafetyPct =
+    ((intrinsicValue - stock.price) / intrinsicValue) * 100;
 
   const targetPrice20 = intrinsicValue * 0.8;
   const targetPrice30 = intrinsicValue * 0.7;
@@ -55,6 +66,44 @@ export function computeGrahamMetrics(
     valuationStatus = 'undervalued';
   } else if (marginOfSafetyPct >= 0) {
     valuationStatus = 'fair';
+  }
+
+  let recommendation: RecommendationLevel;
+  let recommendationLabel: string;
+  let recommendationReason: string;
+
+  if (marginOfSafetyPct < 0) {
+    recommendation = 'AVOID';
+    recommendationLabel = 'Pas acheter · À éviter';
+    recommendationReason =
+      'Cours supérieur à la valeur intrinsèque : aucune marge de sécurité (action surévaluée).';
+  } else if (stock.debtToEquity >= 1.5 || defensiveScore === 0) {
+    recommendation = 'RISKY';
+    recommendationLabel = 'Risqué';
+    recommendationReason =
+      stock.debtToEquity >= 1.5
+        ? 'Ratio Dette/Fonds propres élevé (≥ 1,5) : risque financier malgré la décote.'
+        : 'Aucun des 3 critères défensifs de Graham n’est respecté.';
+  } else if (marginOfSafetyPct >= 30 && defensiveScore >= 2) {
+    recommendation = 'STRONG_BUY';
+    recommendationLabel = 'Fortement acheter';
+    recommendationReason =
+      'Décote supérieure à 30 % avec des fondamentaux défensifs solides.';
+  } else if (marginOfSafetyPct >= 20) {
+    recommendation = 'BUY';
+    recommendationLabel = 'Acheter';
+    recommendationReason =
+      'Marge de sécurité d’au moins 20 % offrant un coussin protecteur satisfaisant.';
+  } else if (defensiveScore >= 2) {
+    recommendation = 'HOLD';
+    recommendationLabel = 'À surveiller';
+    recommendationReason =
+      'Proche de la juste valeur (marge < 20 %) : attendre un repli vers le prix cible -20 %.';
+  } else {
+    recommendation = 'RISKY';
+    recommendationLabel = 'Risqué';
+    recommendationReason =
+      'Marge de sécurité inférieure à 20 % et critères défensifs incomplets.';
   }
 
   return {
@@ -70,6 +119,9 @@ export function computeGrahamMetrics(
     paysDividend,
     defensiveScore,
     valuationStatus,
+    recommendation,
+    recommendationLabel,
+    recommendationReason,
   };
 }
 

@@ -79,6 +79,7 @@ export function exportStocksToCsv(
     'Taux AAA Y (%)',
     'Valeur Intrinsèque Graham (V)',
     'Marge de Sécurité (%)',
+    'Recommandation Graham',
     'Prix Cible -20%',
     'Prix Cible -30%',
     'Prix Cible -50%',
@@ -113,6 +114,7 @@ export function exportStocksToCsv(
     s.graham.marginOfSafetyPct !== null
       ? s.graham.marginOfSafetyPct.toFixed(2)
       : 'N/A',
+    s.graham.recommendationLabel,
     s.graham.targetPrice20 !== null ? s.graham.targetPrice20.toFixed(2) : 'N/A',
     s.graham.targetPrice30 !== null ? s.graham.targetPrice30.toFixed(2) : 'N/A',
     s.graham.targetPrice50 !== null ? s.graham.targetPrice50.toFixed(2) : 'N/A',

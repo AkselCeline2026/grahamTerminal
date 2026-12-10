@@ -22,6 +22,7 @@ import {
   GrahamSettings,
   MarketRegion,
   MosFilterOption,
+  RecommendationLevel,
   RefreshIntervalOption,
   SectorName,
   SortDirection,
@@ -121,6 +122,9 @@ export default function App() {
   // Filtres & Tri
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedSector, setSelectedSector] = useState<SectorName | 'ALL'>('ALL');
+  const [selectedRecommendation, setSelectedRecommendation] = useState<
+    RecommendationLevel | 'ALL'
+  >('ALL');
   const [mosFilter, setMosFilter] = useState<MosFilterOption>('ALL');
   const [requireLowPE, setRequireLowPE] = useState(false);
   const [requireLowDebt, setRequireLowDebt] = useState(false);
@@ -497,6 +501,13 @@ export default function App() {
         return false;
       }
 
+      if (
+        selectedRecommendation !== 'ALL' &&
+        s.graham.recommendation !== selectedRecommendation
+      ) {
+        return false;
+      }
+
       const mos = s.graham.marginOfSafetyPct;
       if (mosFilter === 'GT_0' && (mos === null || mos <= 0)) return false;
       if (mosFilter === 'GTE_20' && (mos === null || mos < 20)) return false;
@@ -509,6 +520,14 @@ export default function App() {
 
       return true;
     });
+
+    const recommendationRank: Record<RecommendationLevel, number> = {
+      STRONG_BUY: 5,
+      BUY: 4,
+      HOLD: 3,
+      RISKY: 2,
+      AVOID: 1,
+    };
 
     return [...filtered].sort((a, b) => {
       const dir = sortDirection === 'asc' ? 1 : -1;
@@ -531,6 +550,8 @@ export default function App() {
             return item.graham.intrinsicValue ?? -Infinity;
           case 'marginOfSafetyPct':
             return item.graham.marginOfSafetyPct ?? -Infinity;
+          case 'recommendation':
+            return recommendationRank[item.graham.recommendation];
           case 'targetPrice20':
             return item.graham.targetPrice20 ?? -Infinity;
           case 'peRatio':
@@ -554,6 +575,7 @@ export default function App() {
     marketStocks,
     searchQuery,
     selectedSector,
+    selectedRecommendation,
     mosFilter,
     requireLowPE,
     requireLowDebt,
@@ -574,6 +596,7 @@ export default function App() {
   const handleResetFilters = () => {
     setSearchQuery('');
     setSelectedSector('ALL');
+    setSelectedRecommendation('ALL');
     setMosFilter('ALL');
     setRequireLowPE(false);
     setRequireLowDebt(false);
@@ -710,6 +733,8 @@ export default function App() {
               onChangeSearchQuery={setSearchQuery}
               selectedSector={selectedSector}
               onChangeSector={setSelectedSector}
+              selectedRecommendation={selectedRecommendation}
+              onChangeRecommendation={setSelectedRecommendation}
               mosFilter={mosFilter}
               onChangeMosFilter={setMosFilter}
               requireLowPE={requireLowPE}

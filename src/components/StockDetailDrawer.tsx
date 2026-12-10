@@ -133,6 +133,33 @@ export function StockDetailDrawer({
         </div>
 
         <div className="p-6 space-y-6 text-xs">
+          {/* Verdict & Recommandation Graham */}
+          <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#111827] space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Recommandation Graham
+              </span>
+              <span
+                className={`text-xs font-semibold ${
+                  graham.recommendation === 'STRONG_BUY'
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : graham.recommendation === 'BUY'
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : graham.recommendation === 'HOLD'
+                        ? 'text-slate-700 dark:text-slate-300'
+                        : graham.recommendation === 'RISKY'
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {graham.recommendationLabel}
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {graham.recommendationReason}
+            </p>
+          </div>
+
           {/* Synthèse Valorisation */}
           <div className="grid grid-cols-3 gap-3">
             <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#111827]">

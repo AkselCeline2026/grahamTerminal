@@ -22,8 +22,8 @@ export function AuthGate({
 }: AuthGateProps) {
   const isFirstRun = users.length === 0;
 
-  const [username, setUsername] = useState('');
-  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState(isFirstRun ? 'karim' : '');
+  const [displayName, setDisplayName] = useState(isFirstRun ? 'Karim' : '');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
