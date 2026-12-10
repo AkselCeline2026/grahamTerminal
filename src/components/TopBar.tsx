@@ -28,7 +28,7 @@ export function TopBar({
       count: unreadAlertsCount,
       alertActive: unreadAlertsCount > 0,
     },
-    { id: 'users', label: 'Utilisateurs' },
+    { id: 'users', label: 'CMS Comptes' },
     { id: 'settings', label: 'Paramètres API' },
   ];
 

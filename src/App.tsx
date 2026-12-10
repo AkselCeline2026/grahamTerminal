@@ -11,7 +11,15 @@ import { ToastMessage, ToastStack } from './components/ToastStack';
 import { ActiveTabView, TopBar } from './components/TopBar';
 import { UsersView } from './components/UsersView';
 import { WatchlistView } from './components/WatchlistView';
-import { SessionUser, StoredUser } from './utils/auth';
+import {
+  SessionUser,
+  StoredUser,
+  decodeInvitePayload,
+  generateSaltHex,
+  hashPassword,
+  mergeUsersSafely,
+  parsePortableUsersJson,
+} from './utils/auth';
 import { STOCK_UNIVERSE } from './data/stockUniverse';
 import {
   fetchFmpBatchQuotes,
@@ -41,10 +49,14 @@ const STORAGE_KEYS = {
   ALERTS: 'graham_alert_history',
   GROWTH_OVERRIDES: 'graham_growth_overrides',
   USERS: 'graham_users_v1',
+  SESSION: 'graham_session_v1',
 };
 
 const ENV_FMP_API_KEY =
   (import.meta.env.VITE_FMP_API_KEY as string | undefined)?.trim() || '';
+
+const ENV_ACCOUNTS_CONFIG =
+  (import.meta.env.VITE_ACCOUNTS_CONFIG as string | undefined)?.trim() || '';
 
 const DEFAULT_SETTINGS: GrahamSettings = {
   aaaBondYieldPct: 4.8,
@@ -81,6 +93,27 @@ function loadFromStorage<T>(key: string, fallback: T): T {
   }
 }
 
+function extractInviteFromLocationHash(): StoredUser | null {
+  if (typeof window === 'undefined') return null;
+  const match = window.location.hash.match(/^#access=([A-Za-z0-9_-]+)$/);
+  if (!match) return null;
+  return decodeInvitePayload(match[1]);
+}
+
+function getInitialUsersAndInvite(): {
+  initialUsers: StoredUser[];
+  initialInvite: StoredUser | null;
+} {
+  const localUsers = loadFromStorage<StoredUser[]>(STORAGE_KEYS.USERS, []);
+  const envUsers = parsePortableUsersJson(ENV_ACCOUNTS_CONFIG);
+  const invite = extractInviteFromLocationHash();
+  let merged = mergeUsersSafely(localUsers, envUsers);
+  if (invite) {
+    merged = mergeUsersSafely(merged, [invite]);
+  }
+  return { initialUsers: merged, initialInvite: invite };
+}
+
 export default function App() {
   const [isDark, setIsDark] = useState<boolean>(() => {
     try {
@@ -93,10 +126,27 @@ export default function App() {
   const [activeView, setActiveView] = useState<ActiveTabView>('screener');
   const [activeMarket, setActiveMarket] = useState<MarketRegion>('US');
 
-  const [users, setUsers] = useState<StoredUser[]>(() =>
-    loadFromStorage<StoredUser[]>(STORAGE_KEYS.USERS, [])
-  );
-  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
+  const [{ initialUsers, initialInvite }] = useState(getInitialUsersAndInvite);
+  const [invitedUser, setInvitedUser] = useState<StoredUser | null>(initialInvite);
+  const [users, setUsers] = useState<StoredUser[]>(initialUsers);
+  const [currentUser, setCurrentUser] = useState<SessionUser | null>(() => {
+    if (initialInvite) {
+      return null;
+    }
+    const savedSession = loadFromStorage<SessionUser | null>(
+      STORAGE_KEYS.SESSION,
+      null
+    );
+    if (!savedSession) return null;
+    const matched = initialUsers.find((u) => u.id === savedSession.id);
+    if (!matched || matched.active === false) return null;
+    return {
+      id: matched.id,
+      username: matched.username,
+      displayName: matched.displayName,
+      role: matched.role,
+    };
+  });
 
   const [stocks, setStocks] = useState<StockAsset[]>(STOCK_UNIVERSE);
   const stocksRef = useRef<StockAsset[]>(stocks);
@@ -211,12 +261,45 @@ export default function App() {
   }, [growthOverrides]);
 
   useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.hash.startsWith('#access=')
+    ) {
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search
+      );
+    }
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
     } catch {
       // Ignore
     }
   }, [users]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const matched = users.find((u) => u.id === currentUser.id);
+    if (!matched || matched.active === false) {
+      setCurrentUser(null);
+    }
+  }, [users, currentUser]);
+
+  useEffect(() => {
+    try {
+      if (currentUser) {
+        localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(currentUser));
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [currentUser]);
 
   const pushToast = useCallback(
     (
@@ -435,14 +518,16 @@ export default function App() {
   const syncMarketRef = useRef(syncMarket);
   syncMarketRef.current = syncMarket;
 
+  const currentUserId = currentUser?.id ?? null;
+
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUserId) return;
     void Promise.all([
       syncMarketRef.current('US', { showToast: false }),
       syncMarketRef.current('EU', { showToast: false }),
       syncMarketRef.current('ASIA', { showToast: false }),
     ]);
-  }, [currentUser]);
+  }, [currentUserId]);
 
   // Synchronisation automatique si l'utilisateur bascule vers un marché pas encore synchronisé
   useEffect(() => {
@@ -738,8 +823,13 @@ export default function App() {
     return (
       <AuthGate
         users={users}
+        invitedUser={invitedUser}
         onCreateFirstAdmin={(admin) => setUsers([admin])}
+        onImportUsers={(imported) =>
+          setUsers((prev) => mergeUsersSafely(prev, imported))
+        }
         onAuthenticated={(sessionUser) => {
+          setInvitedUser(null);
           setCurrentUser(sessionUser);
           setActiveView('screener');
         }}
@@ -873,10 +963,36 @@ export default function App() {
             users={users}
             onAddUser={(u) => {
               if (currentUser.role !== 'admin') return;
+              setUsers((prev) => mergeUsersSafely(prev, [u]));
+            }}
+            onAddUsersBatch={(newUsers) => {
+              if (currentUser.role !== 'admin') return;
+              setUsers((prev) => mergeUsersSafely(prev, newUsers));
+            }}
+            onUpdateUser={(id, patch) => {
+              if (currentUser.role !== 'admin' || id === currentUser.id) return;
+              setUsers((prev) => {
+                const target = prev.find((u) => u.id === id);
+                if (!target) return prev;
+                const adminCount = prev.filter((u) => u.role === 'admin').length;
+                if (
+                  target.role === 'admin' &&
+                  adminCount <= 1 &&
+                  (patch.role === 'member' || patch.active === false)
+                ) {
+                  return prev;
+                }
+                return prev.map((u) => (u.id === id ? { ...u, ...patch } : u));
+              });
+            }}
+            onResetUserPassword={async (id, newPassword) => {
+              if (currentUser.role !== 'admin') return;
+              const saltHex = generateSaltHex();
+              const passwordHashHex = await hashPassword(newPassword, saltHex);
               setUsers((prev) =>
-                prev.some((existing) => existing.username === u.username)
-                  ? prev
-                  : [...prev, u]
+                prev.map((u) =>
+                  u.id === id ? { ...u, saltHex, passwordHashHex } : u
+                )
               );
             }}
             onDeleteUser={(id) => {
@@ -888,6 +1004,10 @@ export default function App() {
                 if (target.role === 'admin' && adminCount <= 1) return prev;
                 return prev.filter((u) => u.id !== id);
               });
+            }}
+            onImportUsers={(imported) => {
+              if (currentUser.role !== 'admin') return;
+              setUsers((prev) => mergeUsersSafely(prev, imported));
             }}
             onLogout={() => {
               setCurrentUser(null);

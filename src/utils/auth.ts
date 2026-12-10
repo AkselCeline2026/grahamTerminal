@@ -8,6 +8,7 @@ export interface StoredUser {
   saltHex: string;
   passwordHashHex: string;
   createdAt: string;
+  active?: boolean;
 }
 
 export interface SessionUser {
@@ -18,6 +19,9 @@ export interface SessionUser {
 }
 
 const USERNAME_REGEX = /^[a-zA-Z0-9._-]{3,32}$/;
+const LOWER_USERNAME_REGEX = /^[a-z0-9._-]{3,32}$/;
+const HEX_32_REGEX = /^[0-9a-f]{32}$/;
+const HEX_64_REGEX = /^[0-9a-f]{64}$/;
 
 export function validateUsername(username: string): string | null {
   const clean = username.trim();
@@ -118,5 +122,151 @@ export async function createUserRecord(params: {
     saltHex,
     passwordHashHex,
     createdAt: new Date().toISOString(),
+    active: true,
   };
+}
+
+export function isValidStoredUser(raw: unknown): raw is StoredUser {
+  if (!raw || typeof raw !== 'object') return false;
+  const candidate = raw as Record<string, unknown>;
+  if (
+    typeof candidate.id !== 'string' ||
+    candidate.id.length === 0 ||
+    candidate.id.length > 64
+  ) {
+    return false;
+  }
+  if (
+    typeof candidate.username !== 'string' ||
+    !LOWER_USERNAME_REGEX.test(candidate.username)
+  ) {
+    return false;
+  }
+  if (
+    typeof candidate.displayName !== 'string' ||
+    candidate.displayName.length === 0 ||
+    candidate.displayName.length > 64
+  ) {
+    return false;
+  }
+  if (candidate.role !== 'admin' && candidate.role !== 'member') {
+    return false;
+  }
+  if (
+    typeof candidate.saltHex !== 'string' ||
+    !HEX_32_REGEX.test(candidate.saltHex)
+  ) {
+    return false;
+  }
+  if (
+    typeof candidate.passwordHashHex !== 'string' ||
+    !HEX_64_REGEX.test(candidate.passwordHashHex)
+  ) {
+    return false;
+  }
+  if (typeof candidate.createdAt !== 'string') {
+    return false;
+  }
+  if (
+    candidate.active !== undefined &&
+    typeof candidate.active !== 'boolean'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function toBase64Url(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(b64: string): string {
+  const normalized = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (normalized.length % 4)) % 4;
+  const padded = normalized + '='.repeat(padLen);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+export function encodeInvitePayload(user: StoredUser): string {
+  const safePayload: StoredUser = {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    role: user.role,
+    saltHex: user.saltHex,
+    passwordHashHex: user.passwordHashHex,
+    createdAt: user.createdAt,
+    active: user.active !== false,
+  };
+  return toBase64Url(JSON.stringify(safePayload));
+}
+
+export function decodeInvitePayload(encoded: string): StoredUser | null {
+  try {
+    const json = fromBase64Url(encoded.trim());
+    const parsed: unknown = JSON.parse(json);
+    if (!isValidStoredUser(parsed)) return null;
+    return {
+      ...parsed,
+      active: parsed.active !== false,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildInviteUrl(user: StoredUser): string {
+  const origin =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : '';
+  return `${origin}#access=${encodeInvitePayload(user)}`;
+}
+
+export function parsePortableUsersJson(raw: string): StoredUser[] {
+  try {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    const parsed: unknown = JSON.parse(trimmed);
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    const valid: StoredUser[] = [];
+    for (const item of list) {
+      if (isValidStoredUser(item)) {
+        valid.push({
+          ...item,
+          active: item.active !== false,
+        });
+      }
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+export function mergeUsersSafely(
+  existing: StoredUser[],
+  incoming: StoredUser[]
+): StoredUser[] {
+  const next = [...existing];
+  const seenUsernames = new Set(existing.map((u) => u.username));
+  const seenIds = new Set(existing.map((u) => u.id));
+  for (const user of incoming) {
+    if (!seenUsernames.has(user.username) && !seenIds.has(user.id)) {
+      next.push(user);
+      seenUsernames.add(user.username);
+      seenIds.add(user.id);
+    }
+  }
+  return next;
 }
