@@ -22,6 +22,8 @@ export function SettingsView({
   const [importStatus, setImportStatus] = useState<{ message: string; error: boolean } | null>(null);
   const [importing, setImporting] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState(settings.fmpApiKey);
+  const [twelveKeyInput, setTwelveKeyInput] = useState(settings.twelveApiKey);
+  const [rememberKeys, setRememberKeys] = useState(settings.rememberMarketKeys);
   const [showKey, setShowKey] = useState(false);
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [notifStatus, setNotifStatus] = useState<string>(() => {
@@ -36,6 +38,8 @@ export function SettingsView({
     onSaveSettings({
       ...settings,
       fmpApiKey: apiKeyInput.trim(),
+      twelveApiKey: twelveKeyInput.trim(),
+      rememberMarketKeys: rememberKeys,
     });
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 2500);
@@ -119,7 +123,7 @@ export function SettingsView({
               <span>Clé API Financial Modeling Prep (FMP)</span>
             </h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Le navigateur contacte FMP directement. Utilise ta propre clé, conservée en mémoire jusqu’au rechargement. Les cours et fondamentaux accessibles dépendent de ton offre et de la devise des données.
+              Les cours et fondamentaux FMP accessibles dépendent de ton offre. Si les cours groupés sont exclus, l’application essaie jusqu’à huit titres individuellement.
             </p>
           </div>
         </div>
@@ -130,6 +134,8 @@ export function SettingsView({
               type={showKey ? 'text' : 'password'}
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
+              aria-label="Clé API FMP"
+              autoComplete="off"
               placeholder="Saisissez votre clé API FMP..."
               className="w-full pr-10 pl-3 py-2 text-xs font-mono rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -148,7 +154,7 @@ export function SettingsView({
             className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium rounded-md bg-blue-600 hover:bg-blue-700 text-white transition-colors whitespace-nowrap shrink-0"
           >
             <Save className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{savedFeedback ? 'Enregistré' : 'Enregistrer la clé'}</span>
+            <span>{savedFeedback ? 'Enregistré' : 'Enregistrer les clés'}</span>
           </button>
 
           {settings.fmpApiKey && (
@@ -164,6 +170,28 @@ export function SettingsView({
             </button>
           )}
         </div>
+
+        <div>
+          <label htmlFor="twelve-key" className="block text-sm font-semibold">Clé API Twelve Data · cours US</label>
+          <p className="my-1 text-xs text-slate-600 dark:text-slate-400">
+            Le mode gratuit actualise jusqu’à huit titres US par action, en donnant la priorité à ta recherche et à ta liste de suivi. Une minute sépare les actualisations.
+            <a href="https://twelvedata.com/pricing" target="_blank" rel="noreferrer" className="ml-1 underline">Offre gratuite pour usage personnel</a>
+          </p>
+          <input id="twelve-key" type={showKey ? 'text' : 'password'} autoComplete="off" value={twelveKeyInput}
+            onChange={(e) => setTwelveKeyInput(e.target.value)}
+            className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-[#0B0F17]" />
+        </div>
+
+        <label className="flex items-start gap-2 text-xs">
+          <input type="checkbox" className="mt-0.5" checked={rememberKeys} onChange={(e) => setRememberKeys(e.target.checked)} />
+          <span>Mémoriser les clés sur cet appareil après enregistrement. Laisse l’option désactivée sur un appareil partagé.</span>
+        </label>
+        {settings.twelveApiKey && (
+          <button type="button" className="text-xs font-medium text-blue-700 hover:underline dark:text-blue-400" onClick={() => {
+            setTwelveKeyInput('');
+            onSaveSettings({ ...settings, twelveApiKey: '' });
+          }}>Effacer la clé Twelve Data</button>
+        )}
 
         <div className="p-3 rounded-md bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-1.5 text-[11px] text-slate-600 dark:text-slate-400">
           <div className="font-medium text-slate-800 dark:text-slate-200">

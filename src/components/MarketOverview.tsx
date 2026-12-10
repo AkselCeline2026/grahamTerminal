@@ -6,7 +6,9 @@ interface MarketOverviewProps {
   activeMarket: MarketRegion;
   onSelectMarket: (market: MarketRegion) => void;
   marketStocks: EnrichedStock[];
-  hasApiKey: boolean;
+  quoteSource: string;
+  isRefreshing: boolean;
+  manualQuotesOnly: boolean;
   lastRefreshTime?: string;
   refreshInterval: RefreshIntervalOption;
   onChangeRefreshInterval: (val: RefreshIntervalOption) => void;
@@ -39,7 +41,9 @@ export function MarketOverview({
   activeMarket,
   onSelectMarket,
   marketStocks,
-  hasApiKey,
+  quoteSource,
+  isRefreshing,
+  manualQuotesOnly,
   lastRefreshTime,
   refreshInterval,
   onChangeRefreshInterval,
@@ -103,13 +107,11 @@ export function MarketOverview({
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="text-xs text-slate-600 dark:text-slate-400 mr-1">
             <span>
-              {hasApiKey
-                ? 'Financial Modeling Prep'
-                : 'Données locales et de référence'}
+              {quoteSource}
             </span>
             <span className="mx-1.5" aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
-              {lastRefreshTime ? `Maj ${formatTime(lastRefreshTime)}` : 'Synchronisation...'}
+              {isRefreshing ? 'Synchronisation…' : lastRefreshTime ? `Maj ${formatTime(lastRefreshTime)}` : 'En attente'}
             </span>
           </div>
 
@@ -120,7 +122,8 @@ export function MarketOverview({
             </label>
             <select
               id="auto-refresh-select"
-              value={refreshInterval}
+              disabled={manualQuotesOnly}
+              value={manualQuotesOnly ? 'OFF' : refreshInterval}
               onChange={(e) =>
                 onChangeRefreshInterval(e.target.value as RefreshIntervalOption)
               }

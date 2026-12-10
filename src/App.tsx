@@ -25,6 +25,7 @@ import { STOCK_UNIVERSE } from './data/stockUniverse';
 import {
   fetchFmpBatchQuotes,
   fetchSingleStockFundamentals,
+  fetchTwelveDataQuotes,
 } from './services/fmpService';
 import {
   AlertEvent,
@@ -62,6 +63,8 @@ const DEFAULT_SETTINGS: GrahamSettings = {
   aaaBondYieldPct: 6.08,
   maxGrowthCapPct: 5,
   fmpApiKey: '',
+  twelveApiKey: '',
+  rememberMarketKeys: false,
   refreshInterval: 'OFF',
   browserNotificationsEnabled: false,
 };
@@ -173,7 +176,8 @@ export default function App() {
       ...DEFAULT_SETTINGS,
       ...loaded,
       maxGrowthCapPct: Math.max(0, Math.min(5, loaded.maxGrowthCapPct ?? DEFAULT_SETTINGS.maxGrowthCapPct)),
-      fmpApiKey: '',
+      fmpApiKey: loaded.rememberMarketKeys && typeof loaded.fmpApiKey === 'string' ? loaded.fmpApiKey : '',
+      twelveApiKey: loaded.rememberMarketKeys && typeof loaded.twelveApiKey === 'string' ? loaded.twelveApiKey : '',
     };
   });
   const [growthOverrides, setGrowthOverrides] = useState<Record<string, number>>(
@@ -234,7 +238,9 @@ export default function App() {
   // Persistance localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify({ ...settings, fmpApiKey: '' }));
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings.rememberMarketKeys
+        ? settings
+        : { ...settings, fmpApiKey: '', twelveApiKey: '' }));
     } catch {
       // Ignore
     }
@@ -457,9 +463,10 @@ export default function App() {
       options: { showToast?: boolean } = {}
     ): Promise<void> => {
       const cleanKey = settings.fmpApiKey.trim();
-      if (!cleanKey) {
+      const twelveKey = market === 'US' ? settings.twelveApiKey.trim() : '';
+      if (!cleanKey && !twelveKey) {
         setSyncedMarkets((previous) => previous[market] ? previous : { ...previous, [market]: true });
-        if (options.showToast) pushToast('Source de données requise', 'Ajoute une clé FMP ou importe les cours dans Paramètres.', 'warning');
+        if (options.showToast) pushToast('Source de données requise', 'Configure un fournisseur pour ce marché ou importe des cours dans Paramètres.', 'warning');
         return;
       }
       pendingSyncCountRef.current += 1;
@@ -469,8 +476,18 @@ export default function App() {
       }
 
       try {
-        const marketSlice = stocksRef.current.filter((s) => s.market === market);
-        const result = await fetchFmpBatchQuotes(marketSlice, cleanKey);
+        const query = searchQuery.trim().toUpperCase();
+        const priority = (stock: StockAsset) => {
+          if (query && stock.ticker.toUpperCase() === query) return 4;
+          if (query && stock.name.toUpperCase().includes(query)) return 3;
+          if (stock.ticker === selectedTicker) return 2;
+          return watchlistMap[stock.ticker] ? 1 : 0;
+        };
+        const marketSlice = stocksRef.current.filter((stock) => stock.market === market)
+          .sort((a, b) => priority(b) - priority(a));
+        const result = twelveKey
+          ? await fetchTwelveDataQuotes(marketSlice, twelveKey)
+          : await fetchFmpBatchQuotes(marketSlice, cleanKey);
 
         if (result.error) {
           if (market === activeMarket) {
@@ -520,7 +537,7 @@ export default function App() {
             if (options.showToast) {
               pushToast(
                 `Cours actualisés (${result.sourceLabel})`,
-                `${result.updatedCount} valeurs mises à jour en direct sur le marché sélectionné.`,
+                `${result.updatedCount} valeurs mises à jour sur le marché sélectionné.`,
                 'info'
               );
             }
@@ -538,7 +555,7 @@ export default function App() {
         }
       }
     },
-    [settings.fmpApiKey, activeMarket, evaluateWatchlistAlerts, pushToast]
+    [settings.fmpApiKey, settings.twelveApiKey, activeMarket, evaluateWatchlistAlerts, pushToast, searchQuery, selectedTicker, watchlistMap]
   );
 
   const handleRefreshPrices = useCallback(() => {
@@ -552,16 +569,21 @@ export default function App() {
   useEffect(() => {
     if (!currentUserId) return;
     if (activeView === 'screener') {
+      if (activeMarket === 'US' && settings.twelveApiKey) {
+        setSyncedMarkets((previous) => previous.US ? previous : { ...previous, US: true });
+        return;
+      }
       void syncMarketRef.current(activeMarket, { showToast: false });
     }
-  }, [currentUserId, activeMarket, activeView, settings.fmpApiKey]);
+  }, [currentUserId, activeMarket, activeView, settings.fmpApiKey, settings.twelveApiKey]);
 
   // Boucle de rafraîchissement automatique configurable (1 min, 5 min, 15 min)
   const refreshRef = useRef(handleRefreshPrices);
   refreshRef.current = handleRefreshPrices;
 
   useEffect(() => {
-    if (!currentUser || !settings.fmpApiKey || settings.refreshInterval === 'OFF') return;
+    if (!currentUser || !settings.fmpApiKey || settings.refreshInterval === 'OFF' ||
+        (activeMarket === 'US' && settings.twelveApiKey)) return;
     const minutes = parseInt(settings.refreshInterval, 10);
     if (Number.isNaN(minutes) || minutes <= 0) return;
 
@@ -571,7 +593,7 @@ export default function App() {
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [currentUser, settings.fmpApiKey, settings.refreshInterval]);
+  }, [currentUser, activeMarket, settings.fmpApiKey, settings.twelveApiKey, settings.refreshInterval]);
 
   // Actualisation des ratios TTM pour une action unique depuis le panneau détail
   const handleRefreshSingleFundamentals = useCallback(
@@ -944,7 +966,9 @@ export default function App() {
               activeMarket={activeMarket}
               onSelectMarket={setActiveMarket}
               marketStocks={marketStocks}
-              hasApiKey={Boolean(settings.fmpApiKey.trim())}
+              quoteSource={activeMarket === 'US' && settings.twelveApiKey ? 'Twelve Data · manuel' : settings.fmpApiKey ? 'Financial Modeling Prep' : 'Données locales et de référence'}
+              isRefreshing={isRefreshing}
+              manualQuotesOnly={activeMarket === 'US' && Boolean(settings.twelveApiKey)}
               lastRefreshTime={lastRefreshTime}
               refreshInterval={settings.refreshInterval}
               onChangeRefreshInterval={(val: RefreshIntervalOption) =>

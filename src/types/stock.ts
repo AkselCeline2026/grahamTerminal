@@ -52,7 +52,7 @@ export interface StockAsset {
   isLive?: boolean;
   peaEligible?: boolean;
   marketPriceAt?: string;
-  quoteSource?: 'Financial Modeling Prep' | 'Import local';
+  quoteSource?: 'Financial Modeling Prep' | 'Twelve Data' | 'Import local';
   quoteEpsTTM?: number | null;
   financialHistory?: FinancialHistory;
 }
@@ -145,6 +145,8 @@ export interface GrahamSettings {
   aaaBondYieldPct: number;
   maxGrowthCapPct: number;
   fmpApiKey: string;
+  twelveApiKey: string;
+  rememberMarketKeys: boolean;
   refreshInterval: RefreshIntervalOption;
   browserNotificationsEnabled: boolean;
 }
