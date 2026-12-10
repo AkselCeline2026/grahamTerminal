@@ -42,7 +42,7 @@ function parseSymbols(req: ReqLike): string[] {
     .split(',')
     .map((s) => s.trim())
     .filter((s) => SYMBOL_REGEX.test(s))
-    .slice(0, 30);
+    .slice(0, 50);
 }
 
 export default async function handler(req: ReqLike, res: ResLike) {

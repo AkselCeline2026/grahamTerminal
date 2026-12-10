@@ -124,6 +124,14 @@ export function StockDetailDrawer({
             </div>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {stock.exchange} · {stock.sector} · {stock.currency}
+              {stock.peaEligible === true && (
+                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                  {' '}· Éligible PEA
+                </span>
+              )}
+              {stock.market === 'EU' && stock.peaEligible === false && (
+                <span> · Hors PEA (Royaume-Uni)</span>
+              )}
             </p>
           </div>
           <button

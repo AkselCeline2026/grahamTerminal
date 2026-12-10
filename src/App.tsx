@@ -141,6 +141,7 @@ export default function App() {
   const [requireLowPE, setRequireLowPE] = useState(false);
   const [requireLowDebt, setRequireLowDebt] = useState(false);
   const [requireDividend, setRequireDividend] = useState(false);
+  const [requirePea, setRequirePea] = useState(false);
   const [sortField, setSortField] = useState<SortField>('marginOfSafetyPct');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
 
@@ -533,6 +534,7 @@ export default function App() {
       if (requireLowPE && !s.graham.passesPE) return false;
       if (requireLowDebt && !s.graham.passesDebt) return false;
       if (requireDividend && !s.graham.paysDividend) return false;
+      if (activeMarket === 'EU' && requirePea && !s.peaEligible) return false;
 
       return true;
     });
@@ -596,6 +598,8 @@ export default function App() {
     requireLowPE,
     requireLowDebt,
     requireDividend,
+    activeMarket,
+    requirePea,
     sortField,
     sortDirection,
   ]);
@@ -617,6 +621,7 @@ export default function App() {
     setRequireLowPE(false);
     setRequireLowDebt(false);
     setRequireDividend(false);
+    setRequirePea(false);
   };
 
   const handleApplyPreset = (preset: StrategyPreset) => {
@@ -802,6 +807,9 @@ export default function App() {
               onToggleLowDebt={() => setRequireLowDebt((v) => !v)}
               requireDividend={requireDividend}
               onToggleDividend={() => setRequireDividend((v) => !v)}
+              showPeaFilter={activeMarket === 'EU'}
+              requirePea={requirePea}
+              onTogglePea={() => setRequirePea((v) => !v)}
               totalCount={marketStocks.length}
               filteredCount={filteredAndSortedStocks.length}
               onApplyPreset={handleApplyPreset}

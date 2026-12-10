@@ -26,6 +26,7 @@ export interface StockAsset {
   dividendYieldPct: number;
   lastUpdated?: string;
   isLive?: boolean;
+  peaEligible?: boolean;
 }
 
 export type RecommendationLevel =

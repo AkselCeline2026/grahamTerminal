@@ -267,6 +267,22 @@ export function StockTable({
                       <span>{stock.sector}</span>
                       <span className="mx-1.5" aria-hidden="true">·</span>
                       <span>{stock.exchange}</span>
+                      {stock.peaEligible === true && (
+                        <>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                            Éligible PEA
+                          </span>
+                        </>
+                      )}
+                      {stock.market === 'EU' && stock.peaEligible === false && (
+                        <>
+                          <span className="mx-1.5" aria-hidden="true">·</span>
+                          <span className="text-slate-400 dark:text-slate-500">
+                            Hors PEA
+                          </span>
+                        </>
+                      )}
                       {stock.isLive && (
                         <>
                           <span className="mx-1.5" aria-hidden="true">·</span>

@@ -26,6 +26,9 @@ interface FilterToolbarProps {
   onToggleLowDebt: () => void;
   requireDividend: boolean;
   onToggleDividend: () => void;
+  showPeaFilter: boolean;
+  requirePea: boolean;
+  onTogglePea: () => void;
   totalCount: number;
   filteredCount: number;
   onApplyPreset: (preset: StrategyPreset) => void;
@@ -78,6 +81,9 @@ export function FilterToolbar({
   onToggleLowDebt,
   requireDividend,
   onToggleDividend,
+  showPeaFilter,
+  requirePea,
+  onTogglePea,
   totalCount,
   filteredCount,
   onApplyPreset,
@@ -90,7 +96,8 @@ export function FilterToolbar({
     mosFilter !== 'ALL' ||
     requireLowPE ||
     requireLowDebt ||
-    requireDividend;
+    requireDividend ||
+    (showPeaFilter && requirePea);
 
   return (
     <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] divide-y divide-slate-200 dark:divide-slate-800">
@@ -285,6 +292,18 @@ export function FilterToolbar({
               />
               <span>Dividende versé</span>
             </label>
+
+            {showPeaFilter && (
+              <label className="inline-flex items-center gap-2 cursor-pointer text-emerald-700 dark:text-emerald-400 font-medium select-none">
+                <input
+                  type="checkbox"
+                  checked={requirePea}
+                  onChange={onTogglePea}
+                  className="w-3.5 h-3.5 rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>Éligible PEA</span>
+              </label>
+            )}
 
             <div className="flex flex-wrap items-center gap-1.5 pl-0 sm:pl-2 sm:border-l border-slate-200 dark:border-slate-800">
               <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-0.5">

@@ -330,6 +330,27 @@ export function CompareDrawer({
                   );
                 })}
               </tr>
+
+              {stocks.some((s) => s.market === 'EU') && (
+                <tr>
+                  <td className="py-2.5 pr-4 text-slate-600 dark:text-slate-400">
+                    Éligibilité PEA
+                  </td>
+                  {stocks.map((st) => (
+                    <td key={st.ticker} className="py-2.5 px-3 font-medium">
+                      {st.peaEligible ? (
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          Éligible PEA
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 dark:text-slate-500">
+                          Non éligible
+                        </span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
