@@ -1,6 +1,16 @@
 export type MarketRegion = 'US' | 'EU' | 'ASIA';
 
-export type CurrencyCode = 'USD' | 'EUR' | 'GBP' | 'JPY' | 'HKD' | 'KRW';
+export type CurrencyCode =
+  | 'USD'
+  | 'EUR'
+  | 'GBP'
+  | 'CHF'
+  | 'SEK'
+  | 'DKK'
+  | 'NOK'
+  | 'JPY'
+  | 'HKD'
+  | 'KRW';
 
 export type SectorName =
   | 'Tech'

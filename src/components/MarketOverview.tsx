@@ -21,12 +21,12 @@ const MARKETS: { id: MarketRegion; label: string; subtitle: string }[] = [
   {
     id: 'US',
     label: 'Marché Américain',
-    subtitle: 'NYSE / NASDAQ · USD ($)',
+    subtitle: 'S&P 500 complet · USD ($)',
   },
   {
     id: 'EU',
     label: 'Marché Européen',
-    subtitle: 'Euronext / Xetra / LSE · EUR (€) / GBP (£)',
+    subtitle: 'Grands indices européens & PEA · EUR / GBP / CHF',
   },
   {
     id: 'ASIA',
