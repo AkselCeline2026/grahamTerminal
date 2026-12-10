@@ -8,7 +8,11 @@ export type SectorName =
   | 'Santé'
   | 'Industrie'
   | 'Énergie'
-  | 'Consommation';
+  | 'Consommation'
+  | 'Télécoms'
+  | 'Services publics'
+  | 'Matériaux'
+  | 'Immobilier';
 
 export interface StockAsset {
   ticker: string;

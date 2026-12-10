@@ -46,27 +46,47 @@ export interface RefreshResult {
 const FMP_STABLE_BASE = 'https://financialmodelingprep.com/stable';
 const FMP_V3_BASE = 'https://financialmodelingprep.com/api/v3';
 
+const QUOTE_CHUNK_SIZE = 50;
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 async function fetchYahooFallbackQuotes(
   tickers: string[]
 ): Promise<Map<string, YahooQuoteItem>> {
   const resultMap = new Map<string, YahooQuoteItem>();
   if (tickers.length === 0) return resultMap;
 
-  try {
-    const res = await fetch(
-      `/api/quotes?symbols=${encodeURIComponent(tickers.join(','))}`
-    );
-    if (!res.ok) return resultMap;
-    const data = await res.json();
-    if (data && Array.isArray(data.quotes)) {
-      for (const q of data.quotes as YahooQuoteItem[]) {
-        if (q && q.symbol && typeof q.price === 'number' && q.price > 0) {
-          resultMap.set(q.symbol.toUpperCase(), q);
+  const chunks = chunkArray(tickers, QUOTE_CHUNK_SIZE);
+  const concurrency = 4;
+
+  for (let i = 0; i < chunks.length; i += concurrency) {
+    const batch = chunks.slice(i, i + concurrency);
+    await Promise.all(
+      batch.map(async (chunk) => {
+        try {
+          const res = await fetch(
+            `/api/quotes?symbols=${encodeURIComponent(chunk.join(','))}`
+          );
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data && Array.isArray(data.quotes)) {
+            for (const q of data.quotes as YahooQuoteItem[]) {
+              if (q && q.symbol && typeof q.price === 'number' && q.price > 0) {
+                resultMap.set(q.symbol.toUpperCase(), q);
+              }
+            }
+          }
+        } catch {
+          // Fallback géré par chunk
         }
-      }
-    }
-  } catch {
-    // Fallback silencieusement géré par l'appelant
+      })
+    );
   }
   return resultMap;
 }
@@ -82,44 +102,59 @@ export async function fetchFmpBatchQuotes(
   const fmpMap = new Map<string, FmpQuoteItem>();
   let fmpError: string | undefined;
 
-  // 1. Interroger FMP en priorité pour le marché US si une clé est fournie
+  // 1. Interroger FMP en priorité pour le marché US si une clé est fournie (par lots de 50)
   if (cleanKey && isUsMarket) {
-    const symbols = stocks.map((s) => s.ticker).join(',');
-    try {
-      const stableUrl = `${FMP_STABLE_BASE}/batch-quote?symbols=${encodeURIComponent(symbols)}&apikey=${encodeURIComponent(cleanKey)}`;
-      const res = await fetch(stableUrl);
+    const symbolChunks = chunkArray(
+      stocks.map((s) => s.ticker),
+      QUOTE_CHUNK_SIZE
+    );
+    for (const chunk of symbolChunks) {
+      if (fmpError) break;
+      const symbols = chunk.join(',');
+      try {
+        const stableUrl = `${FMP_STABLE_BASE}/batch-quote?symbols=${encodeURIComponent(symbols)}&apikey=${encodeURIComponent(cleanKey)}`;
+        const res = await fetch(stableUrl);
 
-      if (res.status === 401 || res.status === 403) {
-        fmpError = 'Clé API FMP invalide ou accès refusé (HTTP ' + res.status + ').';
-      } else if (res.status === 429) {
-        fmpError = 'Limite quotidienne FMP atteinte (HTTP 429). Bascule automatique sur le flux gratuit.';
-      } else if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          for (const item of data as FmpQuoteItem[]) {
-            if (item && item.symbol) {
-              fmpMap.set(item.symbol.toUpperCase(), item);
-            }
-          }
+        if (res.status === 401 || res.status === 403) {
+          fmpError = 'Clé API FMP invalide ou accès refusé (HTTP ' + res.status + ').';
+          break;
         }
-      }
+        if (res.status === 429) {
+          fmpError = 'Limite quotidienne FMP atteinte (HTTP 429). Bascule automatique sur le flux gratuit.';
+          break;
+        }
 
-      if (fmpMap.size === 0 && !fmpError) {
-        const v3Url = `${FMP_V3_BASE}/quote/${encodeURIComponent(symbols)}?apikey=${encodeURIComponent(cleanKey)}`;
-        const v3Res = await fetch(v3Url);
-        if (v3Res.ok) {
-          const v3Data = await v3Res.json();
-          if (Array.isArray(v3Data)) {
-            for (const item of v3Data as FmpQuoteItem[]) {
+        let gotChunk = false;
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            gotChunk = true;
+            for (const item of data as FmpQuoteItem[]) {
               if (item && item.symbol) {
                 fmpMap.set(item.symbol.toUpperCase(), item);
               }
             }
           }
         }
+
+        if (!gotChunk) {
+          const v3Url = `${FMP_V3_BASE}/quote/${encodeURIComponent(symbols)}?apikey=${encodeURIComponent(cleanKey)}`;
+          const v3Res = await fetch(v3Url);
+          if (v3Res.ok) {
+            const v3Data = await v3Res.json();
+            if (Array.isArray(v3Data)) {
+              for (const item of v3Data as FmpQuoteItem[]) {
+                if (item && item.symbol) {
+                  fmpMap.set(item.symbol.toUpperCase(), item);
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        fmpError = 'Connexion FMP indisponible ; bascule automatique sur le flux gratuit.';
+        break;
       }
-    } catch {
-      fmpError = 'Connexion FMP indisponible ; bascule automatique sur le flux gratuit.';
     }
   }
 

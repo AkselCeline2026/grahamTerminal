@@ -1,8 +1,11 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
   Bell,
+  ChevronLeft,
+  ChevronRight,
   Scale,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -47,6 +50,21 @@ export function StockTable({
   isInitialLoading = false,
   onResetFilters,
 }: StockTableProps) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<50 | 100 | 0>(50);
+
+  const effectiveSize = pageSize === 0 ? Math.max(1, stocks.length) : pageSize;
+  const totalPages = Math.max(1, Math.ceil(stocks.length / effectiveSize));
+  const safePage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    setPage(1);
+  }, [stocks.length, sortField, sortDirection]);
+
+  const startIndex = (safePage - 1) * effectiveSize;
+  const visibleStocks =
+    pageSize === 0 ? stocks : stocks.slice(startIndex, startIndex + effectiveSize);
+
   const renderSortIcon = (field: SortField) => {
     if (sortField !== field) {
       return (
@@ -203,7 +221,7 @@ export function StockTable({
           </thead>
 
           <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800/80 text-xs">
-            {stocks.map((stock) => {
+            {visibleStocks.map((stock) => {
               const { graham } = stock;
               const mos = graham.marginOfSafetyPct;
               const isWatched = Boolean(watchlistMap[stock.ticker]);
@@ -443,6 +461,58 @@ export function StockTable({
           </tbody>
         </table>
       </div>
+
+      {stocks.length > 50 && (
+        <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0E1420] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-3">
+            <span className="font-mono tabular-nums">
+              {startIndex + 1}–{Math.min(startIndex + effectiveSize, stocks.length)} sur{' '}
+              {stocks.length} valeurs
+            </span>
+            <label className="inline-flex items-center gap-1.5">
+              <span>Par page :</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value) as 50 | 100 | 0);
+                  setPage(1);
+                }}
+                className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 font-mono"
+              >
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={0}>Tout</option>
+              </select>
+            </label>
+          </div>
+
+          {pageSize !== 0 && totalPages > 1 && (
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Précédent</span>
+              </button>
+              <span className="px-2 font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <span>Suivant</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

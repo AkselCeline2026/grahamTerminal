@@ -43,6 +43,10 @@ const SECTORS: { value: SectorName | 'ALL'; label: string }[] = [
   { value: 'Industrie', label: 'Industrie' },
   { value: 'Énergie', label: 'Énergie' },
   { value: 'Consommation', label: 'Consommation' },
+  { value: 'Télécoms', label: 'Télécoms' },
+  { value: 'Services publics', label: 'Services publics' },
+  { value: 'Matériaux', label: 'Matériaux' },
+  { value: 'Immobilier', label: 'Immobilier' },
 ];
 
 const MOS_OPTIONS: { value: MosFilterOption; label: string }[] = [
