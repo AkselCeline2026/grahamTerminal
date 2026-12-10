@@ -44,6 +44,7 @@ test('quarterly reports can supply an estimated TTM when the TTM endpoints are e
   });
   const { financialHistory } = (await fetchSingleStockFundamentals(asset('ADBE'), 'fixture'))!;
   assert.equal(financialHistory?.periods.length, 3);
+  assert.equal(financialHistory?.ttmPeriodEnd, dates[0]);
   assert.equal(financialHistory?.trailingEps, 12);
   assert.equal(financialHistory?.operatingCashFlowTTM, 1600);
   assert.match(financialHistory?.reference ?? '', /Estimation/);

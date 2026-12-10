@@ -10,6 +10,7 @@ import {
   type BrokerPreview,
 } from '../utils/brokerImport';
 import { createPortfolioBackup, parsePortfolioBackup } from '../utils/portfolioBackup';
+import { localToday } from '../utils/dates';
 import { formatPrice } from '../utils/formatters';
 
 const accounts = { CTO: 'CTO · Trading 212', PEA: 'PEA · BoursoBank' } as const;
@@ -36,6 +37,7 @@ export function PortfolioFiles({ state, stocks, onImport, onRestore }: Props) {
   const [pasted, setPasted] = useState('');
   const [preview, setPreview] = useState<{ positions: EditablePosition[]; warnings: string[] } | null>(null);
   const [restorePreview, setRestorePreview] = useState<AdvisorState | null>(null);
+  const [statementDate, setStatementDate] = useState('');
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
@@ -45,6 +47,7 @@ export function PortfolioFiles({ state, stocks, onImport, onRestore }: Props) {
     setPreview(null);
     setRestorePreview(null);
     setReplace(false);
+    setStatementDate('');
     setPasted('');
     setMessage(null);
   }
@@ -65,6 +68,7 @@ export function PortfolioFiles({ state, stocks, onImport, onRestore }: Props) {
     if (!files.length) return;
     setBusy(true);
     setPreview(null);
+    setStatementDate('');
     setMessage(null);
     try {
       const pdfFiles = files.filter((file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name));
@@ -90,6 +94,7 @@ export function PortfolioFiles({ state, stocks, onImport, onRestore }: Props) {
   function previewPasted() {
     setMessage(null);
     setPreview(null);
+    setStatementDate('');
     try {
       if (pasted.length > DATA_SIZE_LIMIT) throw new Error('Le tableau collé est trop volumineux.');
       preparePreview(parseBrokerTables([pasted], account));
@@ -137,7 +142,7 @@ export function PortfolioFiles({ state, stocks, onImport, onRestore }: Props) {
     try {
       const selected = preview.positions.filter((position) => position.selected);
       if (!selected.length) throw new Error('Sélectionne au moins une position.');
-      const holdings = holdingsFromPreview(selected, account);
+      const holdings = holdingsFromPreview(selected.map((row) => ({ ...row, valuedOn: row.valuedOn || statementDate })), account);
       onImport(holdings, account, replace);
       switchMode(null);
       setMessage({ error: false, text: `${holdings.length} position(s) importée(s) dans ${accounts[account]}.` });
@@ -170,6 +175,7 @@ export function PortfolioFiles({ state, stocks, onImport, onRestore }: Props) {
               setAccount(event.target.value as Holding['account']);
               setPreview(null);
               setReplace(false);
+              setStatementDate('');
               setMessage(null);
             }}>
               <option value="CTO">{accounts.CTO}</option>
@@ -205,6 +211,11 @@ export function PortfolioFiles({ state, stocks, onImport, onRestore }: Props) {
               {preview.warnings.length > 5 && <li>{preview.warnings.length - 5} autre(s) ligne(s) à vérifier dans le relevé.</li>}
             </ul>
           )}
+          <label className="block text-sm">
+            Date commune pour les lignes sans date
+            <input className={`${field} mt-1 block w-full`} type="date" max={localToday()} value={statementDate}
+              onChange={(event) => setStatementDate(event.target.value)} />
+          </label>
           <ul className="max-h-96 divide-y divide-slate-200 overflow-auto dark:divide-slate-800">
             {preview.positions.map((row, index) => (
               <li key={index} className="space-y-2 py-2">
@@ -218,8 +229,13 @@ export function PortfolioFiles({ state, stocks, onImport, onRestore }: Props) {
                   <label>Ticker ou ISIN<input className={`${field} mt-1 w-full`} aria-label={`Ticker ou ISIN ligne ${index + 1}`}
                     value={row.ticker} disabled={!row.selected} onChange={(event) => updateRow(index, { ticker: event.target.value })} /></label>
                   <label>Valeur en €<input className={`${field} mt-1 w-full`} aria-label={`Valorisation EUR ligne ${index + 1}`}
-                    inputMode="decimal" value={row.valuation} disabled={!row.selected} onChange={(event) => updateRow(index, { valuation: event.target.value })} /></label>
+                    inputMode="decimal" value={row.valuation} disabled={!row.selected} onChange={(event) => updateRow(index, { valuation: event.target.value, valuedOn: '', reference: undefined })} /></label>
                 </div>
+                <label className="block text-sm">Date de valorisation
+                  <input className={`${field} mt-1 w-full`} type="date" max={localToday()} aria-label={`Date de valorisation ligne ${index + 1}`}
+                    value={row.valuedOn || statementDate} disabled={!row.selected}
+                    onChange={(event) => updateRow(index, { valuedOn: event.target.value })} />
+                </label>
               </li>
             ))}
           </ul>

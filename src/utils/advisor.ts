@@ -1,9 +1,11 @@
 import type { EnrichedStock } from '../types/stock';
+import { DAY_MS, localToday, portfolioDate } from './dates';
 
 export interface Holding {
   ticker: string;
   account: 'CTO' | 'PEA';
   valueEur: number;
+  valuedOn?: string;
   quantity?: number;
   isin?: string;
 }
@@ -50,11 +52,18 @@ export function loadAdvisorState(storageKey: string): AdvisorState {
         entry && typeof entry.ticker === 'string' && PORTFOLIO_TICKER.test(entry.ticker) &&
         (entry.account === 'PEA' || entry.account === 'CTO') &&
         cleanNumber(entry.valueEur, 0.01, 1e9, 0) > 0
-      ) : [],
+      ).map((entry) => ({ ...entry, valuedOn: portfolioDate(entry.valuedOn) })) : [],
     };
   } catch {
     return DEFAULT_ADVISOR_STATE;
   }
+}
+
+export function holdingValuationStatus(holding: Holding): 'recent' | 'stale' | 'unknown' {
+  const date = portfolioDate(holding.valuedOn);
+  if (!date) return 'unknown';
+  const days = (Date.parse(localToday()) - Date.parse(date)) / DAY_MS;
+  return days > 7 ? 'stale' : 'recent';
 }
 
 export function portfolioExposure(holdings: Holding[], stocks: EnrichedStock[]) {

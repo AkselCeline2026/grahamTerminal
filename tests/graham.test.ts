@@ -23,6 +23,7 @@ const healthy: StockAsset = {
   marketPriceAt: checkedAt,
   financialHistory: {
     checkedAt,
+    ttmPeriodEnd: '2026-09-30',
     source: 'Yahoo Finance',
     periods: [
       { date: '2026-09-30', dilutedEps: 6, freeCashFlow: 1e9 },
@@ -93,4 +94,24 @@ test('financial firms and real estate use the sector-analysis status', () => {
     assert.equal(metrics.recommendationLabel, 'Analyse sectorielle');
     assert.equal(metrics.conservativeValue, null);
   }
+});
+
+test('a recent download cannot revive old or undated trailing financials', () => {
+  for (const ttmPeriodEnd of [undefined, '2026-06-01', '2026-12-11', '2026-09-31']) {
+    const metrics = evaluate({ ...healthy, financialHistory: { ...healthy.financialHistory!, ttmPeriodEnd } });
+    assert.equal(metrics.recommendationLabel, 'À vérifier');
+    assert.equal(metrics.strongBuyPrice, null);
+    assert.equal(metrics.conservativeValue, null);
+  }
+  const boundary = new Date(today - 180 * 86_400_000);
+  const oldAnnualYears = healthy.financialHistory!.periods.map((period) => ({
+    ...period, date: period.date.replace(/^\d{4}/, (year) => String(Number(year) - 1)),
+  }));
+  const withEnd = (end: Date) => evaluate({ ...healthy, financialHistory: {
+    ...healthy.financialHistory!, periods: oldAnnualYears, ttmPeriodEnd: end.toISOString().slice(0, 10),
+  } });
+  // Day-only reports are evaluated from the start of their reported close date.
+  const inside = new Date(boundary.getTime() + 86_400_000);
+  assert.equal(withEnd(inside).recommendation, 'STRONG_BUY');
+  assert.equal(withEnd(new Date(boundary.getTime() - 86_400_000)).provisional, true);
 });

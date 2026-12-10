@@ -1,5 +1,6 @@
 import { PORTFOLIO_ISIN, PORTFOLIO_TICKER, type Holding } from './advisor';
 import type { EnrichedStock } from '../types/stock';
+import { portfolioDate } from './dates';
 
 export interface BrokerPosition {
   ticker: string;
@@ -7,6 +8,7 @@ export interface BrokerPosition {
   isin?: string;
   quantity?: number;
   valuation: string;
+  valuedOn?: string;
   reference?: string;
 }
 
@@ -118,6 +120,7 @@ function snapshot(table: DelimitedTable): BrokerPreview {
   const qtyCol = column(headers, ['quantite', 'nombre de titres', 'no of shares', 'quantity']);
   const eurCol = column(headers, ['valorisation eur', 'valeur eur', 'value eur', 'market value eur', 'valorisation en eur', 'contre valeur eur', 'montant eur']);
   const valuationCol = eurCol >= 0 ? eurCol : column(headers, ['valorisation', 'valeur actuelle', 'market value', 'valeur de marche']);
+  const dateCol = column(headers, ['date de valorisation', 'date valorisation', 'date du cours', 'valuation date']);
   const currencyCol = column(headers, ['devise', 'currency', 'devise de valorisation', 'currency market value']);
   if (tickerCol < 0 && isinCol < 0) throw new Error('Ajoute une colonne Ticker ou ISIN au tableau des positions.');
   if (valuationCol < 0 && qtyCol < 0) throw new Error('Ajoute une colonne Valorisation EUR ou Quantité.');
@@ -136,8 +139,14 @@ function snapshot(table: DelimitedTable): BrokerPreview {
     const isEur = eurCol >= 0 || /^(eur|€)$/i.test(row[currencyCol] ?? '') || /€|\bEUR\b/i.test(raw);
     const value = isEur ? readBrokerNumber(raw) : null;
     const quantity = readBrokerNumber(row[qtyCol] ?? '');
+    const rawDate = row[dateCol] ?? '';
+    const frDate = /^(\d{2})[/.](\d{2})[/.](\d{4})$/.exec(rawDate);
+    const valuedOn = isEur && value !== null && value > 0
+      ? portfolioDate(frDate ? `${frDate[3]}-${frDate[2]}-${frDate[1]}` : rawDate)
+      : undefined;
     positions.push({
       ticker, isin, name: row[nameCol], valuation: value !== null && value > 0 ? String(value) : '',
+      ...(valuedOn && { valuedOn }),
       quantity: quantity !== null && quantity > 0 ? quantity : undefined,
     });
   }
@@ -246,6 +255,7 @@ export function suggestBrokerValues(preview: BrokerPreview, stocks: EnrichedStoc
       return {
         ...position,
         valuation: (quote.price * position.quantity).toFixed(2),
+        valuedOn: portfolioDate(quote.marketPriceAt!.slice(0, 10)),
         reference: `Cours EUR du ${quote.marketPriceAt!.slice(0, 10)} × quantité importée`,
       };
     }),
@@ -254,15 +264,17 @@ export function suggestBrokerValues(preview: BrokerPreview, stocks: EnrichedStoc
 
 export function holdingsFromPreview(positions: BrokerPosition[], account: Holding['account']): Holding[] {
   const seen = new Set<string>();
-  return positions.map(({ ticker: input, valuation, isin, quantity }, index) => {
+  return positions.map(({ ticker: input, valuation, isin, quantity, valuedOn: rawDate }, index) => {
     const ticker = input.trim().toUpperCase();
     const valueEur = readBrokerNumber(valuation);
     if (!PORTFOLIO_TICKER.test(ticker) || valueEur === null || valueEur < 0.01 || valueEur > 1e9) {
       throw new Error(`Ligne ${index + 1} : indique un ticker ou ISIN et une valorisation valide en euros.`);
     }
+    const valuedOn = portfolioDate(rawDate);
+    if (!valuedOn) throw new Error(`Ligne ${index + 1} : indique la date de valorisation du titre.`);
     if (seen.has(ticker)) throw new Error(`Vérifie les identifiants : ${ticker} apparaît sur plusieurs lignes.`);
     seen.add(ticker);
-    return { ticker, account, valueEur, isin, quantity };
+    return { ticker, account, valueEur, isin, quantity, valuedOn };
   });
 }
 

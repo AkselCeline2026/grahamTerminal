@@ -3,6 +3,7 @@ import { ArrowRight, BarChart3, Wallet } from 'lucide-react';
 import type { EnrichedStock } from '../types/stock';
 import {
   cleanNumber,
+  holdingValuationStatus,
   loadAdvisorState,
   portfolioExposure,
   shortlist,
@@ -10,6 +11,7 @@ import {
   type AdvisorState,
   type Holding,
 } from '../utils/advisor';
+import { formatDateOnly, localToday, portfolioDate } from '../utils/dates';
 import { PortfolioFiles } from './PortfolioFiles';
 import { formatPct, formatPrice } from '../utils/formatters';
 
@@ -32,6 +34,7 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
   const [holdingTicker, setHoldingTicker] = useState('');
   const [holdingAccount, setHoldingAccount] = useState<Holding['account']>('CTO');
   const [holdingValue, setHoldingValue] = useState('');
+  const [holdingDate, setHoldingDate] = useState(localToday);
   const [simulationTicker, setSimulationTicker] = useState('');
   const [profileRevision, setProfileRevision] = useState(0);
   const [savedError, setSavedError] = useState(false);
@@ -50,6 +53,7 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
     totals[holding.account] += holding.valueEur;
     return totals;
   }, { CTO: 0, PEA: 0 });
+  const outdatedCount = state.holdings.filter((holding) => holdingValuationStatus(holding) !== 'recent').length;
   const candidates = useMemo(() => shortlist(stocks, state.account).slice(0, 6), [stocks, state.account]);
   const selectedStock = stocks.find((stock) => stock.ticker === simulationTicker.trim().toUpperCase());
   const scenario = selectedStock ? simulateAllocation(selectedStock, state, exposure) : null;
@@ -62,8 +66,9 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
     event.preventDefault();
     const ticker = holdingTicker.trim().toUpperCase();
     const valueEur = cleanNumber(Number(holdingValue), 0.01, 1e9, 0);
-    if (!/^[A-Z0-9.^=-]{1,20}$/.test(ticker) || valueEur === 0) return;
-    const holding = { ticker, account: holdingAccount, valueEur };
+    const valuedOn = portfolioDate(holdingDate);
+    if (!/^[A-Z0-9.^=-]{1,20}$/.test(ticker) || valueEur === 0 || !valuedOn) return;
+    const holding = { ticker, account: holdingAccount, valueEur, valuedOn };
     setState((current) => {
       const index = current.holdings.findIndex((entry) => entry.ticker === ticker && entry.account === holdingAccount);
       return {
@@ -73,6 +78,7 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
     });
     setHoldingTicker('');
     setHoldingValue('');
+    setHoldingDate(localToday());
   }
 
   return (
@@ -145,6 +151,9 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
             ))}
           </dl>
           <p className="mt-2 text-sm">Total des deux comptes <span className="font-mono font-semibold">{formatPrice(exposure.total, 'EUR')}</span></p>
+          {outdatedCount > 0 && <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+            {outdatedCount} position(s) avec une valorisation de plus de 7 jours ou sans date. Les totaux et simulations utilisent ces valeurs enregistrées.
+          </p>}
           <PortfolioFiles state={state} stocks={stocks}
             onImport={(holdings, account, replace) => setState((current) => {
               const tickers = new Set(holdings.map((row) => row.ticker));
@@ -158,24 +167,31 @@ export function AdvisorView({ stocks, storageKey, onSelectStock, onOpenScreener,
               setProfileRevision((current) => current + 1);
               setHoldingTicker('');
               setHoldingValue('');
+              setHoldingDate(localToday());
             }}
           />
           <form onSubmit={saveHolding} className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
             <label>Ticker<input className={field} value={holdingTicker} required pattern={String.raw`[A-Za-z0-9.\^=\-]{1,20}`} onChange={(e) => setHoldingTicker(e.target.value.toUpperCase())} placeholder="ADBE" /></label>
             <label className="col-span-2 sm:col-span-1 sm:order-none">Compte<select aria-label="Compte de la position" className={field} value={holdingAccount} onChange={(e) => setHoldingAccount(e.target.value as Holding['account'])}><option value="CTO">{accounts.CTO}</option><option value="PEA">{accounts.PEA}</option></select></label>
             <label>Valeur en €<input className={field} type="number" inputMode="decimal" min="0.01" max="1000000000" step="0.01" value={holdingValue} onChange={(e) => setHoldingValue(e.target.value)} required /></label>
+            <label>Date de valorisation<input className={field} type="date" max={localToday()} value={holdingDate} onChange={(e) => setHoldingDate(e.target.value)} required /></label>
             <button type="submit" className="col-span-full justify-self-start rounded-md bg-blue-700 px-3 py-2 text-sm font-medium text-white hover:bg-blue-800">Enregistrer la ligne</button>
           </form>
           {state.holdings.length ? (
             <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
               {state.holdings.map((holding) => (
                 <li key={`${holding.ticker}:${holding.account}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                  <span><strong>{holding.ticker}</strong> · {accounts[holding.account]} · {formatPrice(holding.valueEur, 'EUR')}{holding.quantity !== undefined && ` · ${holding.quantity.toLocaleString('fr-FR', { maximumFractionDigits: 10 })} titre(s)`}</span>
+                  <div><span><strong>{holding.ticker}</strong> · {accounts[holding.account]} · {formatPrice(holding.valueEur, 'EUR')}{holding.quantity !== undefined && ` · ${holding.quantity.toLocaleString('fr-FR', { maximumFractionDigits: 10 })} titre(s)`}</span>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {holding.valuedOn ? `Valorisation au ${formatDateOnly(holding.valuedOn)}` : 'Date de valorisation inconnue'}
+                    </p>
+                  </div>
                   <span className="flex gap-3">
                     <button className={link} type="button" onClick={() => {
                       setHoldingTicker(holding.ticker);
                       setHoldingAccount(holding.account);
                       setHoldingValue(String(holding.valueEur));
+                      setHoldingDate(holding.valuedOn ?? '');
                     }}>Modifier</button>
                     <button className={link} type="button" aria-label={`Retirer ${holding.ticker} du ${holding.account}`} onClick={() => setState((current) => ({
                       ...current,

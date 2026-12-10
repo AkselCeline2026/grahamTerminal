@@ -1,4 +1,6 @@
 import type { FinancialHistory, StockAsset } from '../types/stock';
+import { dateOnly, DAY_MS } from '../utils/dates';
+import { MAX_TTM_AGE_DAYS } from '../utils/graham';
 
 type FmpRow = Record<string, unknown>;
 
@@ -210,23 +212,30 @@ export async function fetchSingleStockFundamentals(
   }).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
 
   const trailing = fromCurrency(trailingIncome)[0];
+  let ttmPeriodEnd = dateOnly(trailing?.date);
   let trailingEps = numeric(trailing?.epsDiluted);
   let operatingCashFlowTTM = numeric(fromCurrency(trailingCash).find((row) => row.date === trailing?.date)?.operatingCashFlow);
   let reference: string | undefined;
-  if (periods.length && (trailingEps === null || operatingCashFlowTTM === null)) {
+  const now = Date.now();
+  const ttmAge = now - Date.parse(ttmPeriodEnd ?? '');
+  const needsQuarterly = !(ttmAge >= 0 && ttmAge <= MAX_TTM_AGE_DAYS * DAY_MS) ||
+    !ttmPeriodEnd || ttmPeriodEnd < (periods[0]?.date ?? '') || trailingEps === null || operatingCashFlowTTM === null;
+  if (periods.length && needsQuarterly) {
     const quarterParams = { symbol, period: 'quarter', limit: '4' };
     const [quarterIncome, quarterCash] = await Promise.allSettled([
       fmpRows('income-statement', quarterParams, key),
       fmpRows('cash-flow-statement', quarterParams, key),
     ]);
     const quarters = fromCurrency(quarterIncome)
-      .filter((row) => typeof row.date === 'string' && /^Q[1-4]$/.test(String(row.period)))
+      .filter((row) => dateOnly(row.date) !== undefined && /^Q[1-4]$/.test(String(row.period)))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const dates = quarters.map((row) => Date.parse(String(row.date)));
-    const latestAge = Date.now() - dates[0];
-    const complete = quarters.length === 4 && latestAge >= 0 && latestAge <= 180 * 86_400_000 &&
+    const latestQuarterEnd = dateOnly(quarters[0]?.date);
+    const latestAge = now - dates[0];
+    const complete = quarters.length === 4 && latestQuarterEnd && latestQuarterEnd >= periods[0].date &&
+      latestAge >= 0 && latestAge <= MAX_TTM_AGE_DAYS * DAY_MS &&
       dates.slice(1).every((date, index) => {
-        const gap = (dates[index] - date) / 86_400_000;
+        const gap = (dates[index] - date) / DAY_MS;
         return gap >= 65 && gap <= 120;
       });
     if (complete) {
@@ -234,6 +243,7 @@ export async function fetchSingleStockFundamentals(
       const eps = quarters.map((row) => numeric(row.epsDiluted));
       const flows = quarters.map((row) => numeric(byDate.get(row.date)?.operatingCashFlow));
       if (eps.every((value) => value !== null) && flows.every((value) => value !== null)) {
+        ttmPeriodEnd = latestQuarterEnd;
         trailingEps = eps.reduce((total, value) => total + value, 0);
         operatingCashFlowTTM = flows.reduce((total, value) => total + value, 0);
         reference = 'Estimation sur quatre trimestres publiés. Le BPA estimé est la somme des BPA dilués trimestriels.';
@@ -244,7 +254,8 @@ export async function fetchSingleStockFundamentals(
   const metrics = ratios.status === 'fulfilled' ? ratios.value.find((row) => row.symbol === symbol) : undefined;
   const financialHistory: FinancialHistory = {
     source: SOURCE,
-    checkedAt: new Date().toISOString(),
+    checkedAt: new Date(now).toISOString(),
+    ttmPeriodEnd,
     periods,
     trailingEps,
     operatingCashFlowTTM,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_ADVISOR_STATE, type AdvisorState } from '../src/utils/advisor.ts';
+import { DEFAULT_ADVISOR_STATE, holdingValuationStatus, type AdvisorState } from '../src/utils/advisor.ts';
 import { holdingsFromPreview, parseBrokerTables, parseStatementPages } from '../src/utils/brokerImport.ts';
 import { createPortfolioBackup, parsePortfolioBackup } from '../src/utils/portfolioBackup.ts';
 
@@ -32,10 +32,10 @@ test('a closing and opening corporate-action pair can reconcile a split', () => 
 });
 
 test('BoursoBank position tables retain fractional quantities and ignore cash totals', () => {
-  const text = 'Code ISIN;Libellé;Quantité;Valorisation EUR\nFR0000120271;TotalEnergies;4,5;1 234,56\n;Total portefeuille;;1 234,56';
+  const text = 'Code ISIN;Libellé;Quantité;Valorisation EUR;Date de valorisation\nFR0000120271;TotalEnergies;4,5;1 234,56;08/12/2025\n;Total portefeuille;;1 234,56;';
   const result = parseBrokerTables([text], 'PEA');
   assert.deepEqual(holdingsFromPreview(result.positions, 'PEA'), [{
-    ticker: 'FR0000120271', isin: 'FR0000120271', quantity: 4.5, valueEur: 1234.56, account: 'PEA',
+    ticker: 'FR0000120271', isin: 'FR0000120271', quantity: 4.5, valueEur: 1234.56, account: 'PEA', valuedOn: '2025-12-08',
   }]);
   const usd = parseBrokerTables(['Ticker\tQuantité\tValorisation\tDevise\nADBE\t1\t403.64\tUSD'], 'CTO');
   assert.equal(usd.positions[0].valuation, '');
@@ -57,7 +57,7 @@ test('a versioned backup preserves the two accounts and profile, without unrelat
   const state: AdvisorState = {
     ...DEFAULT_ADVISOR_STATE, account: 'PEA', budgetEur: 850, horizon: 'OVER_5',
     holdings: [
-      { ticker: 'ADBE', account: 'CTO', valueEur: 720, isin: 'US00724F1012', quantity: 2 },
+      { ticker: 'ADBE', account: 'CTO', valueEur: 720, valuedOn: '2025-12-08', isin: 'US00724F1012', quantity: 2 },
       { ticker: 'TTE.PA', account: 'PEA', valueEur: 530 },
     ],
   };
@@ -73,4 +73,16 @@ test('a versioned backup preserves the two accounts and profile, without unrelat
   assert.throws(() => parsePortfolioBackup(createPortfolioBackup({
     ...state, holdings: [state.holdings[0], state.holdings[0]],
   })), /plusieurs lignes/);
+});
+
+test('an undated legacy position is retained and a new broker import requires a valid valuation date', () => {
+  const legacy = { ticker: 'ADBE', account: 'CTO' as const, valueEur: 720 };
+  assert.equal(holdingValuationStatus(legacy), 'unknown');
+  assert.equal(holdingValuationStatus({ ...legacy, valuedOn: '2024-12-31' }), 'stale');
+  const row = { ticker: 'ADBE', valuation: '720' };
+  assert.throws(() => holdingsFromPreview([row], 'CTO'), /date de valorisation/);
+  assert.throws(() => holdingsFromPreview([{ ...row, valuedOn: '2025-02-31' }], 'CTO'), /date de valorisation/);
+  assert.throws(() => parsePortfolioBackup(createPortfolioBackup({
+    ...DEFAULT_ADVISOR_STATE, holdings: [{ ...legacy, valuedOn: '2100-01-01' }],
+  })), /position/);
 });

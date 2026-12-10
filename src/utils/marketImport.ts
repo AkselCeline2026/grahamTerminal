@@ -1,4 +1,5 @@
 import type { FinancialHistory, StockAsset } from '../types/stock';
+import { dateOnly } from './dates';
 
 type ImportRow = Record<string, unknown>;
 
@@ -11,10 +12,8 @@ function number(value: unknown): number | null {
 }
 
 function date(value: unknown): string | null {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const time = Date.parse(value);
-  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value &&
-    value <= new Date().toISOString().slice(0, 10) ? value : null;
+  const parsed = dateOnly(value);
+  return parsed && parsed <= new Date().toISOString().slice(0, 10) ? parsed : null;
 }
 
 function readHistory(value: unknown): FinancialHistory | undefined {
@@ -41,7 +40,11 @@ function readHistory(value: unknown): FinancialHistory | undefined {
     return { date: end, dilutedEps, freeCashFlow };
   }).sort((a, b) => b.date.localeCompare(a.date));
   if (new Set(periods.map((period) => period.date)).size !== 3) throw new Error('Les dates des exercices doivent être distinctes.');
-  return { source: 'Import local', reference, checkedAt, trailingEps, operatingCashFlowTTM, netDebtToEbitda, periods };
+  const ttmPeriodEnd = row?.ttmPeriodEnd === undefined ? undefined : date(row.ttmPeriodEnd);
+  if (ttmPeriodEnd === null || (ttmPeriodEnd && (ttmPeriodEnd > checkedAt || ttmPeriodEnd < periods[0].date))) {
+    throw new Error('La clôture TTM doit être valide, cohérente avec les exercices et antérieure ou égale à la date de vérification.');
+  }
+  return { source: 'Import local', reference, checkedAt, ttmPeriodEnd, trailingEps, operatingCashFlowTTM, netDebtToEbitda, periods };
 }
 
 export function parseMarketImport(text: string, universe: StockAsset[]): Record<string, Partial<StockAsset>> {

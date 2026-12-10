@@ -332,16 +332,20 @@ export default function App() {
     []
   );
 
-  // Calcul dynamique de la formule de Graham sur toutes les valeurs
+  const [valuationClock, setValuationClock] = useState(Date.now);
+  useEffect(() => {
+    const refreshClock = () => setValuationClock(Date.now());
+    const timer = window.setInterval(refreshClock, 60_000);
+    window.addEventListener('focus', refreshClock);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshClock);
+    };
+  }, []);
+
   const enrichedAllStocks = useMemo(
-    () =>
-      enrichStocks(
-        stocks,
-        settings.aaaBondYieldPct,
-        settings.maxGrowthCapPct,
-        growthOverrides
-      ),
-    [stocks, settings.aaaBondYieldPct, settings.maxGrowthCapPct, growthOverrides]
+    () => enrichStocks(stocks, settings.aaaBondYieldPct, settings.maxGrowthCapPct, growthOverrides, Date.now()),
+    [stocks, settings.aaaBondYieldPct, settings.maxGrowthCapPct, growthOverrides, valuationClock]
   );
 
   const watchlistMap = useMemo(() => {

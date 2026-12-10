@@ -55,7 +55,7 @@ test('recent imported fundamentals permit a signal after all quality checks pass
   }));
   const row = {
     ticker: sample.ticker, currency: sample.currency, price: 15, quoteDate: day,
-    financialHistory: { checkedAt: day, reference: 'Rapport annuel de test', trailingEps: 6,
+    financialHistory: { checkedAt: day, ttmPeriodEnd: day, reference: 'Rapport annuel de test', trailingEps: 6,
       operatingCashFlowTTM: 1e9, netDebtToEbitda: 0.4, periods },
   };
   const patch = parseMarketImport(JSON.stringify([row]), [sample])[sample.ticker];

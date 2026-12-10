@@ -1,3 +1,4 @@
+import { portfolioDate } from './dates';
 import { cleanNumber, PORTFOLIO_ISIN, PORTFOLIO_TICKER, type AdvisorState, type Holding } from './advisor';
 
 const FORMAT = 'graham-terminal-portfolio';
@@ -11,8 +12,8 @@ export function createPortfolioBackup(portfolio: AdvisorState): string {
     exportedAt: new Date().toISOString(),
     portfolio: {
       account, horizon, budgetEur, maxHoldingPct, maxSectorPct, stressPct,
-      holdings: holdings.map(({ ticker, account, valueEur, isin, quantity }) => ({
-        ticker, account, valueEur, isin, quantity,
+      holdings: holdings.map(({ ticker, account, valueEur, isin, quantity, valuedOn }) => ({
+        ticker, account, valueEur, isin, quantity, valuedOn,
       })),
     },
   }, null, 2);
@@ -30,14 +31,15 @@ function readHolding(input: unknown, index: number): Holding {
   const account = row?.account;
   const isin = row?.isin;
   const quantity = row?.quantity;
+  const valuedOn = portfolioDate(row?.valuedOn);
   const valueEur = cleanNumber(row?.valueEur, 0.01, 1e9, NaN);
   if (typeof ticker !== 'string' || !PORTFOLIO_TICKER.test(ticker) || (account !== 'CTO' && account !== 'PEA') ||
-      Number.isNaN(valueEur) ||
+      Number.isNaN(valueEur) || (row?.valuedOn !== undefined && !valuedOn) ||
       (isin !== undefined && (typeof isin !== 'string' || !PORTFOLIO_ISIN.test(isin))) ||
       (quantity !== undefined && !(cleanNumber(quantity, Number.MIN_VALUE, 1e12, 0) > 0))) {
     throw new Error(`La position n°${index + 1} contient des données invalides.`);
   }
-  return { ticker, account, valueEur, ...(typeof isin === 'string' && { isin }), ...(typeof quantity === 'number' && { quantity }) };
+  return { ticker, account, valueEur, ...(valuedOn && { valuedOn }), ...(typeof isin === 'string' && { isin }), ...(typeof quantity === 'number' && { quantity }) };
 }
 
 export function parsePortfolioBackup(text: string): AdvisorState {

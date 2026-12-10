@@ -26,6 +26,7 @@ export type SectorName =
 
 export interface FinancialHistory {
   checkedAt: string;
+  ttmPeriodEnd?: string;
   source: 'Financial Modeling Prep' | 'Import local' | 'Yahoo Finance';
   reference?: string;
   periods: { date: string; dilutedEps: number; freeCashFlow: number | null }[];

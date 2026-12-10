@@ -233,6 +233,10 @@ export function StockDetailDrawer({
             {stock.financialHistory && (
               <dl className="grid gap-2 text-slate-600 sm:grid-cols-2 dark:text-slate-300">
                 <div>
+                  <dt>Clôture des fondamentaux sur douze mois</dt>
+                  <dd>{stock.financialHistory.ttmPeriodEnd ?? 'Date inconnue'}</dd>
+                </div>
+                <div>
                   <dt>BPA des exercices disponibles · {stock.financialHistory.source}</dt>
                   <dd className="font-mono">
                     {stock.financialHistory.periods.map(({ date, dilutedEps }) =>

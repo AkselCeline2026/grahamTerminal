@@ -70,6 +70,7 @@ export function SettingsView({
       quoteDate: 'AAAA-MM-JJ',
       financialHistory: {
         checkedAt: 'AAAA-MM-JJ',
+        ttmPeriodEnd: 'AAAA-MM-JJ',
         reference: '',
         trailingEps: null,
         operatingCashFlowTTM: null,
@@ -222,7 +223,7 @@ export function SettingsView({
       <section className="space-y-3 rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111827]" aria-labelledby="market-import">
         <h2 id="market-import" className="text-sm font-semibold">Importer des cours et des fondamentaux</h2>
         <p className="text-xs text-slate-600 dark:text-slate-300">
-          Charge un fichier JSON rempli à partir de tes sources. Les données restent dans ce navigateur. Pour importer uniquement des cours, retire le champ <code>financialHistory</code> du modèle.
+          Charge un fichier JSON rempli à partir de tes sources. Les données restent dans ce navigateur. Renseigne la date de clôture des douze mois analysés pour rendre un signal d’achat possible. Pour importer uniquement des cours, retire le champ <code>financialHistory</code> du modèle.
         </p>
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <button type="button" className="font-semibold text-blue-700 hover:underline dark:text-blue-400" onClick={downloadTemplate}>Télécharger le modèle JSON</button>

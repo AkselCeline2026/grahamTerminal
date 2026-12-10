@@ -1,6 +1,8 @@
 import type { EnrichedStock, GrahamMetrics, StockAsset } from '../types/stock';
 
-const DAY_MS = 24 * 60 * 60 * 1_000;
+import { DAY_MS, dateOnly } from './dates';
+
+export const MAX_TTM_AGE_DAYS = 180;
 const CENTRAL_GROWTH_CAP = 5;
 const RATE_STRESS = 0.5;
 const STRONG_BUY_MARGIN = 30;
@@ -43,6 +45,11 @@ export function computeGrahamMetrics(
   const qualityReasons: string[] = [];
   const sectorSpecific = needsSectorValuation(stock);
   const recentQuote = isRecent(stock.marketPriceAt, 7, now);
+  const fiscalEnd = dateOnly(history?.ttmPeriodEnd);
+  const recentFundamentals = Boolean(fiscalEnd &&
+    isRecent(fiscalEnd, MAX_TTM_AGE_DAYS, now) &&
+    Date.parse(fiscalEnd) <= Date.parse(history?.checkedAt ?? '') &&
+    (!periods.length || fiscalEnd >= periods[0].date));
   const historyUsable =
     isRecent(history?.checkedAt, 30, now) &&
     periods.length === 3 &&
@@ -66,6 +73,11 @@ export function computeGrahamMetrics(
     );
   } else {
     if (!recentQuote) qualityReasons.push('Cours récent non vérifié.');
+    if (!recentFundamentals) {
+      qualityReasons.push(fiscalEnd
+        ? `Période des fondamentaux trop ancienne ou incohérente. Clôture requise dans les ${MAX_TTM_AGE_DAYS} derniers jours.`
+        : 'Date de clôture des fondamentaux sur douze mois manquante.');
+    }
     if (!historyUsable) qualityReasons.push('Trois exercices consécutifs récents sont requis.');
     if (historyUsable && annualEps.some((eps) => eps <= 0)) {
       qualityReasons.push('Au moins un des trois derniers exercices est déficitaire.');
@@ -110,7 +122,7 @@ export function computeGrahamMetrics(
   const intrinsicValue = validPrice && valuationEps !== null
     ? computeIntrinsicAt(valuationEps, gEffective, aaaBondYieldPct)
     : null;
-  const conservativeValue = intrinsicValue !== null && historyUsable && valuationEps !== null
+  const conservativeValue = intrinsicValue !== null && historyUsable && recentFundamentals && valuationEps !== null
     ? computeIntrinsicAt(valuationEps, 0, aaaBondYieldPct + RATE_STRESS)
     : null;
   const marginOfSafetyPct = intrinsicValue === null ? null : (1 - stock.price / intrinsicValue) * 100;
@@ -119,7 +131,7 @@ export function computeGrahamMetrics(
   const strongBuyPrice = conservativeValue !== null && qualityPassed
     ? conservativeValue * (1 - STRONG_BUY_MARGIN / 100)
     : null;
-  const provisional = !sectorSpecific && (!recentQuote || !historyUsable);
+  const provisional = !sectorSpecific && (!recentQuote || !historyUsable || !recentFundamentals);
   const passesPE = stock.peRatio > 0 && stock.peRatio < 15;
   const passesDebt = stock.debtToEquity >= 0 && stock.debtToEquity < 1;
   const paysDividend = stock.dividendYieldPct > 0;
@@ -190,9 +202,9 @@ export function enrichStocks(
   stocks: StockAsset[],
   aaaBondYieldPct: number,
   maxGrowthCapPct: number,
-  growthOverrides: Record<string, number>
+  growthOverrides: Record<string, number>,
+  now = Date.now(),
 ): EnrichedStock[] {
-  const now = Date.now();
   return stocks.map((stock) => {
     const customGrowthOverride = growthOverrides[stock.ticker];
     return {
