@@ -369,22 +369,9 @@ export default function App() {
     );
   }, [stocks, evaluateWatchlistAlerts, pushToast]);
 
-  // Actualisation via FMP API (ou vérification Watchlist en Mode Démo)
+  // Actualisation via FMP (US) + flux gratuit Yahoo Finance (Europe, Asie, Chine)
   const handleRefreshPrices = useCallback(async () => {
     const cleanKey = settings.fmpApiKey.trim();
-
-    if (!cleanKey) {
-      // Mode Démo : évalue les alertes actives sur les cours courants et informe l'utilisateur
-      const nowIso = new Date().toISOString();
-      setLastRefreshTime(nowIso);
-      evaluateWatchlistAlerts(stocks);
-      setApiNotice({
-        type: 'info',
-        message:
-          'Mode Démo actif : aucune clé API FMP renseignée. Saisissez une clé dans « Paramètres API » pour récupérer les cotations en direct, ou utilisez « Simuler variation » pour tester vos alertes.',
-      });
-      return;
-    }
 
     setIsRefreshing(true);
     setApiNotice(null);
@@ -395,7 +382,7 @@ export default function App() {
 
       if (result.error) {
         setApiNotice({ type: 'error', message: result.error });
-        pushToast('Erreur API FMP', result.error, 'warning');
+        pushToast('Actualisation partielle', result.error, 'warning');
         return;
       }
 
@@ -412,8 +399,8 @@ export default function App() {
       } else {
         setApiNotice(null);
         pushToast(
-          'Cours actualisés via FMP',
-          `${result.updatedCount} valeurs mises à jour sur le marché sélectionné.`,
+          `Cours actualisés (${result.sourceLabel})`,
+          `${result.updatedCount} valeurs mises à jour en direct sur le marché sélectionné.`,
           'info'
         );
       }
@@ -435,32 +422,21 @@ export default function App() {
 
     const intervalMs = minutes * 60_000;
     const timer = window.setInterval(() => {
-      if (settings.fmpApiKey.trim()) {
-        refreshRef.current();
-      } else {
-        // En mode démo sans clé API, on simule un tick pour démontrer la surveillance temps réel
-        handleSimulateMarketTick();
-      }
+      refreshRef.current();
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [
-    currentUser,
-    settings.refreshInterval,
-    settings.fmpApiKey,
-    handleSimulateMarketTick,
-  ]);
+  }, [currentUser, settings.refreshInterval]);
 
   // Actualisation des ratios TTM pour une action unique depuis le panneau détail
   const handleRefreshSingleFundamentals = useCallback(
     async (ticker: string) => {
       const cleanKey = settings.fmpApiKey.trim();
-      if (!cleanKey) return;
       const patch = await fetchSingleStockFundamentals(ticker, cleanKey);
       if (!patch) {
         pushToast(
           'Ratios TTM indisponibles',
-          `Votre plan FMP n'a pas retourné les ratios TTM détaillés pour ${ticker}.`,
+          `Impossible de récupérer les ratios TTM détaillés pour ${ticker}.`,
           'warning'
         );
         return;
@@ -474,7 +450,7 @@ export default function App() {
       );
       pushToast(
         'Fondamentaux actualisés',
-        `BPA, PER et ratios TTM mis à jour pour ${ticker}.`,
+        `BPA, PER, dette et dividende mis à jour pour ${ticker}.`,
         'info'
       );
     },

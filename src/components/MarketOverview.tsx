@@ -117,7 +117,11 @@ export function MarketOverview({
         {/* Barre utilitaire : Source, Auto-refresh, Simulation démo, Export CSV, Thème */}
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="text-xs text-slate-600 dark:text-slate-400 mr-1">
-            <span>{hasApiKey ? 'API FMP active' : 'Mode Démo (60 valeurs)'}</span>
+            <span>
+              {hasApiKey
+                ? 'FMP (US) + Flux gratuit (EU/Asie)'
+                : 'Flux gratuit · 60 valeurs'}
+            </span>
             <span className="mx-1.5" aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
               {lastRefreshTime ? `Maj ${formatTime(lastRefreshTime)}` : 'Cours de référence'}

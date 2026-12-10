@@ -196,20 +196,22 @@ export function StockDetailDrawer({
               <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
                 Décomposition de la formule révisée
               </h3>
-              {hasApiKey && (
-                <button
-                  type="button"
-                  onClick={handleFetchFundamentals}
-                  disabled={loadingFundamentals}
-                  className="inline-flex items-center gap-1.5 text-[11px] text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`w-3 h-3 ${loadingFundamentals ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  <span>Actualiser ratios TTM (FMP)</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleFetchFundamentals}
+                disabled={loadingFundamentals}
+                className="inline-flex items-center gap-1.5 text-[11px] text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${loadingFundamentals ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {hasApiKey
+                    ? 'Actualiser ratios TTM'
+                    : 'Actualiser ratios TTM (gratuit)'}
+                </span>
+              </button>
             </div>
 
             <div className="p-3 rounded bg-slate-50 dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 font-mono text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
